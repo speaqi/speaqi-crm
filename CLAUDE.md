@@ -147,7 +147,8 @@ Copy `.env.local.example` to `.env.local`. Required keys:
 | `GOOGLE_CLIENT_SECRET` | Gmail OAuth secret |
 | `GOOGLE_REDIRECT_URI` | Gmail OAuth callback URL |
 | `GMAIL_TOKEN_ENCRYPTION_KEY` | 32+ char secret for token encryption |
-| `OPENAI_API_KEY` | OpenAI API key (oggi: funzioni AI del CRM fuori dall'Ufficio e trascrizione dei vocali) |
+| `OPENAI_API_KEY` | OpenAI API key (oggi: funzioni AI del CRM fuori dall'Ufficio; i vocali si trascrivono su OpenRouter) |
+| `TRANSCRIPTION_MODEL` | Modello OpenRouter per i vocali (default `microsoft/azure-llm-speech`; `gpt-4o-mini-transcribe` diventa `openai/gpt-4o-mini-transcribe`) |
 | `OPENROUTER_API_KEY` / `OPENROUTER_API_KEY_OFFICE` | OpenRouter per gli agenti dell'Ufficio (`callModel`). La seconda, facoltativa, separa i consumi dell'Ufficio; senza nessuna delle due gli agenti che scrivono col modello si fermano col motivo |
 | `OPENAI_MODEL` | Model ID (e.g. `gpt-5-mini`) |
 | `OPENAI_AGENCY_MODEL` | Modello dell'agente Speaqi Agency (analisi del brief, presentazioni, revisioni). Default `gpt-5.1`, indipendente da `OPENAI_MODEL`: con `gpt-5-mini` i titoli tornavano etichette d'argomento. Deve leggere immagini e PDF |
@@ -355,7 +356,7 @@ src/
 │   │   ├── draft-reconcile.ts  # Closes drafts sent by hand from Gmail
 │   │   ├── telegram.ts         # Bot Telegram in ingresso: segreto, elenco chat, download media
 │   │   ├── todo-voice.ts       # Dal parlato alle azioni sul To Do (proposta del modello → cosa si scrive)
-│   │   ├── transcribe.ts       # Trascrizione vocale (una sola, per browser e Telegram)
+│   │   ├── transcribe.ts       # Trascrizione vocale su OpenRouter (una sola, per browser e Telegram)
 │   │   ├── whatsapp.ts         # OpenWA gateway client (fail-soft, never breaks a send)
 │   │   ├── whatsapp-notify.ts  # Event queue + immediate replies + digest builder
 │   │   ├── scope-filters.ts    # applyPipelineScope / applyCrmScope
@@ -965,8 +966,9 @@ migration `commercial_*`. `tests/db.sh stop` lo spegne.
   `OPENROUTER_API_KEY`, 402 → ricarica il credito). Timeout, 5xx o usage assente lasciano la
   riserva impegnata e la corsa in errore: il fornitore potrebbe avere gia' fatturato. Da
   riconciliare manualmente prima di liberarla; nessun ritentativo automatico. La
-  trascrizione dei vocali (`transcribe.ts`) resta su OpenAI (`OPENAI_API_KEY`): OpenRouter non
-  ha un endpoint di trascrizione e non accetta il WebM che registra il browser.
+  trascrizione dei vocali (`transcribe.ts`) passa da OpenRouter dal 2/12/2026
+  (`OPENROUTER_API_KEY`, modello `microsoft/azure-llm-speech`, `TRANSCRIPTION_MODEL` lo cambia):
+  OpenAI era senza credito. Il modello accetta WebM del browser, OGG di Telegram e M4A di Safari.
 - Il contesto del compito espone solo `reserve`, `settle`, `addOutput`, `log` e
   metadati: nessun invio email, social, fattura o pubblicazione di mappe.
   `addOutput` scrive solo nella coda `pending`, con chiave unica per corsa.
