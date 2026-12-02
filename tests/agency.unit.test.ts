@@ -351,9 +351,9 @@ test('modello: gpt-5.1 di default, sovrascrivibile, indipendente da OPENAI_MODEL
   const saved = { a: process.env.OPENAI_AGENCY_MODEL, m: process.env.OPENAI_MODEL }
   delete process.env.OPENAI_AGENCY_MODEL
   process.env.OPENAI_MODEL = 'gpt-5-mini'
-  assert.equal(agencyModel(), 'gpt-5.1')
+  assert.equal(agencyModel(), 'openai/gpt-5.1')
   process.env.OPENAI_AGENCY_MODEL = 'gpt-5'
-  assert.equal(agencyModel(), 'gpt-5')
+  assert.equal(agencyModel(), 'openai/gpt-5')
   if (saved.a === undefined) delete process.env.OPENAI_AGENCY_MODEL
   else process.env.OPENAI_AGENCY_MODEL = saved.a
   if (saved.m === undefined) delete process.env.OPENAI_MODEL

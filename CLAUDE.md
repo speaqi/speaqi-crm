@@ -16,6 +16,14 @@
 - Le istruzioni storiche sugli avvii in memoria qui sotto descrivono il percorso precedente, valido soltanto con il flag spento e prima del passaggio. Dopo la migrazione non tornare a consumare le stesse vecchie code.
 - Per ambito, collaudo e rilascio leggere `docs/AI-SYSTEM-AUDIT.md`, `docs/UFFICIO-TEST-REPORT.md`, `docs/UFFICIO-OPERATING-GUIDE.md` e `docs/UFFICIO-RELEASE-2026-10-25.md`. La migration è applicata in produzione; attivazione del worker e verifica del deploy restano distinte.
 
+## AI: tutto su OpenRouter (2/12/2026)
+
+- **Ogni chiamata a un modello passa da OpenRouter** con `OPENROUTER_API_KEY`. Fino al 2/12 le funzioni fuori dall'Ufficio (bozze email, orchestratore, rigenerazione bozze, reply monitor, comandi vocali, To Do da Telegram, OCR dei bigliettini, Tourism discovery e scheda, Agency, presentazioni, ricerca dell'ente per le email) chiamavano OpenAI diretto con `OPENAI_API_KEY`, e l'account OpenAI era senza credito da novembre («429 You have no credits remaining»): erano ferme.
+- **Un solo posto** (`src/lib/server/ai-provider.ts`): `aiApiKey()`, `aiUrl('responses' | 'chat/completions')`, `aiModel(env, default)`. OpenRouter espone le stesse API di OpenAI — Responses con JSON strict, immagini (`input_image`), PDF (`input_file`), ricerca web con `web_search_call.action.sources` e `url_citation`, e Chat Completions con `response_format: json_object` — quindi cambiano solo indirizzo, chiave e nome del modello. Provate il 2/12/2026. I nomi nelle env restano validi: `gpt-5-mini` diventa `openai/gpt-5-mini` (`toOpenRouterModel`, lo stesso dell'Ufficio).
+- **Trascrizione dei vocali** (`transcribe.ts`): OpenRouter, modello `microsoft/azure-llm-speech` (`TRANSCRIPTION_MODEL`).
+- **Tourism discovery** con la ricerca web impiega 80-95 s su OpenRouter (10 enti per Bergamo): il limite è salito da 55 a 150 s. Con il ragionamento basso è veloce ma trova un ente solo.
+- Una funzione nuova che chiama un modello usa `ai-provider.ts`, mai `api.openai.com`.
+
 ## Napoli non è più protetta (14/11/2026)
 
 - Il titolare ha tolto la regola «Napoli intoccabile»: Napoli si lavora come le altre città, in StudioMap e nel CRM (Direttore, code, agenti, produzione città, presentazioni, social, arricchimento enti, `tourism_activate`). `officeIsNaples` è stato eliminato.
@@ -104,7 +112,7 @@ La scena 3D di `/ufficio` (scheda **Ufficio 3D**, `?vista=campus`) è un **open 
 - **Runtime**: Node.js 20.x
 - **Database & Auth**: Supabase (PostgreSQL + RLS + SSR auth)
 - **Email**: Resend (reminders), Gmail API (OAuth 2.0 sync)
-- **AI**: OpenAI (voice commands, lead scoring, classification, email drafts, memory)
+- **AI**: OpenRouter for every model call (voice commands, lead scoring, classification, email drafts, memory, OCR, Tourism, Agency, decks, transcription) — see «AI: tutto su OpenRouter»
 - **Payments**: Stripe (quote checkout)
 - **Automation**: pianificatore interno (`src/lib/automation-schedule.ts`), ha preso il posto di n8n
 - **Webhook Ingestion**: Acumbamail
@@ -147,9 +155,10 @@ Copy `.env.local.example` to `.env.local`. Required keys:
 | `GOOGLE_CLIENT_SECRET` | Gmail OAuth secret |
 | `GOOGLE_REDIRECT_URI` | Gmail OAuth callback URL |
 | `GMAIL_TOKEN_ENCRYPTION_KEY` | 32+ char secret for token encryption |
-| `OPENAI_API_KEY` | OpenAI API key (oggi: funzioni AI del CRM fuori dall'Ufficio e trascrizione dei vocali) |
+| `OPENAI_API_KEY` | Non più usata dal codice (dal 2/12/2026 tutto passa da `OPENROUTER_API_KEY`); si può togliere da Railway |
+| `TRANSCRIPTION_MODEL` | Modello OpenRouter per i vocali (default `microsoft/azure-llm-speech`; `gpt-4o-mini-transcribe` diventa `openai/gpt-4o-mini-transcribe`) |
 | `OPENROUTER_API_KEY` / `OPENROUTER_API_KEY_OFFICE` | OpenRouter per gli agenti dell'Ufficio (`callModel`). La seconda, facoltativa, separa i consumi dell'Ufficio; senza nessuna delle due gli agenti che scrivono col modello si fermano col motivo |
-| `OPENAI_MODEL` | Model ID (e.g. `gpt-5-mini`) |
+| `OPENAI_MODEL` | Model ID (e.g. `gpt-5-mini`); i nomi `OPENAI_*_MODEL` restano validi e diventano `openai/…` su OpenRouter |
 | `OPENAI_AGENCY_MODEL` | Modello dell'agente Speaqi Agency (analisi del brief, presentazioni, revisioni). Default `gpt-5.1`, indipendente da `OPENAI_MODEL`: con `gpt-5-mini` i titoli tornavano etichette d'argomento. Deve leggere immagini e PDF |
 | `AGENCY_RENDER_SECRET` | Segreto della chiave con cui Chromium stampa in PDF una proposta Agency non ancora approvata. Senza, si usa `SUPABASE_SERVICE_ROLE_KEY`; senza nessuno dei due il PDF di una bozza non si genera (quello di una approvata sì) |
 | `OPENAI_TOURISM_DECK_MODEL` | Modello dell'agente che personalizza le presentazioni per destinazione (default `OPENAI_MODEL`, poi `gpt-5-mini`). Deve leggere immagini e PDF |
@@ -355,7 +364,7 @@ src/
 │   │   ├── draft-reconcile.ts  # Closes drafts sent by hand from Gmail
 │   │   ├── telegram.ts         # Bot Telegram in ingresso: segreto, elenco chat, download media
 │   │   ├── todo-voice.ts       # Dal parlato alle azioni sul To Do (proposta del modello → cosa si scrive)
-│   │   ├── transcribe.ts       # Trascrizione vocale (una sola, per browser e Telegram)
+│   │   ├── transcribe.ts       # Trascrizione vocale su OpenRouter (una sola, per browser e Telegram)
 │   │   ├── whatsapp.ts         # OpenWA gateway client (fail-soft, never breaks a send)
 │   │   ├── whatsapp-notify.ts  # Event queue + immediate replies + digest builder
 │   │   ├── scope-filters.ts    # applyPipelineScope / applyCrmScope
@@ -965,8 +974,9 @@ migration `commercial_*`. `tests/db.sh stop` lo spegne.
   `OPENROUTER_API_KEY`, 402 → ricarica il credito). Timeout, 5xx o usage assente lasciano la
   riserva impegnata e la corsa in errore: il fornitore potrebbe avere gia' fatturato. Da
   riconciliare manualmente prima di liberarla; nessun ritentativo automatico. La
-  trascrizione dei vocali (`transcribe.ts`) resta su OpenAI (`OPENAI_API_KEY`): OpenRouter non
-  ha un endpoint di trascrizione e non accetta il WebM che registra il browser.
+  trascrizione dei vocali (`transcribe.ts`) passa da OpenRouter dal 2/12/2026
+  (`OPENROUTER_API_KEY`, modello `microsoft/azure-llm-speech`, `TRANSCRIPTION_MODEL` lo cambia):
+  OpenAI era senza credito. Il modello accetta WebM del browser, OGG di Telegram e M4A di Safari.
 - Il contesto del compito espone solo `reserve`, `settle`, `addOutput`, `log` e
   metadati: nessun invio email, social, fattura o pubblicazione di mappe.
   `addOutput` scrive solo nella coda `pending`, con chiave unica per corsa.

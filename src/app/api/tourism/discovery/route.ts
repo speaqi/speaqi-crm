@@ -12,9 +12,10 @@ import {
   tourismError,
   tourismResponse
 } from '@/lib/server/tourism'
+import { aiApiKey } from '@/lib/server/ai-provider'
 
 export const dynamic = 'force-dynamic'
-export const maxDuration = 90
+export const maxDuration = 180
 
 export async function GET(request: NextRequest) {
   const auth = await requireTourismOwner(request)
@@ -31,7 +32,7 @@ export async function GET(request: NextRequest) {
     if (error) throw error
     return tourismResponse({
       jobs: data,
-      configured: Boolean(process.env.OPENAI_API_KEY)
+      configured: Boolean(aiApiKey())
     })
   } catch (error) {
     return tourismError(error)
@@ -99,11 +100,11 @@ export async function POST(request: NextRequest) {
     }
     if (body.action !== 'run')
       throw new TourismInputError('Azione discovery non valida')
-    if (!process.env.OPENAI_API_KEY)
+    if (!aiApiKey())
       return tourismResponse(
         {
           error:
-            'OPENAI_API_KEY non configurata. Il job resta in coda e può essere ripreso dopo la configurazione.'
+            'OPENROUTER_API_KEY non configurata. Il job resta in coda e può essere ripreso dopo la configurazione.'
         },
         503
       )

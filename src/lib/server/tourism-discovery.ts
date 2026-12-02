@@ -4,6 +4,7 @@ import {
   safePublicUrl,
   TOURISM_TYPES
 } from '../tourism'
+import { aiApiKey, aiModel, aiUrl } from '@/lib/server/ai-provider'
 
 type ProviderPart = {
   type?: string
@@ -99,10 +100,10 @@ export async function runTourismDiscovery(
   query: string,
   fetcher: typeof fetch = fetch
 ) {
-  const apiKey = process.env.OPENAI_API_KEY
+  const apiKey = aiApiKey()
   if (!apiKey)
-    throw new Error('OPENAI_API_KEY non configurata per la discovery')
-  const model = process.env.OPENAI_TOURISM_DISCOVERY_MODEL || 'gpt-5-mini'
+    throw new Error('OPENROUTER_API_KEY non configurata per la discovery')
+  const model = aiModel(process.env.OPENAI_TOURISM_DISCOVERY_MODEL, 'gpt-5-mini')
   const fields = {
     name: { type: 'string' },
     country_code: { type: 'string' },
@@ -113,13 +114,15 @@ export async function runTourismDiscovery(
     source_title: { type: 'string' },
     evidence_note: { type: 'string' }
   }
-  const response = await fetcher('https://api.openai.com/v1/responses', {
+  const response = await fetcher(aiUrl('responses'), {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${apiKey}`
     },
-    signal: AbortSignal.timeout(55000),
+    // Su OpenRouter la ricerca web con il ragionamento predefinito impiega 80-95 s
+    // (prova del 2/12/2026, 10 enti per Bergamo); con 55 s andava sempre in timeout.
+    signal: AbortSignal.timeout(150_000),
     body: JSON.stringify({
       model,
       max_output_tokens: 6500,

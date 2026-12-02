@@ -198,8 +198,8 @@ test('AI candidates require real provider citations and never import personal co
   assert.equal(parsed.usage.web_search_calls, 1)
 })
 test('provider transport uses web search, source inclusion and a bounded request', async () => {
-  const previous = process.env.OPENAI_API_KEY
-  process.env.OPENAI_API_KEY = 'test-placeholder'
+  const previous = process.env.OPENROUTER_API_KEY
+  process.env.OPENROUTER_API_KEY = 'test-placeholder'
   try {
     const fetcher = (async (_url, init) => {
       const body = JSON.parse(String(init?.body))
@@ -214,8 +214,8 @@ test('provider transport uses web search, source inclusion and a bounded request
     const r = await runTourismDiscovery('Trova le DMO in Italia', fetcher)
     assert.equal(r.records.length, 0)
   } finally {
-    if (previous === undefined) delete process.env.OPENAI_API_KEY
-    else process.env.OPENAI_API_KEY = previous
+    if (previous === undefined) delete process.env.OPENROUTER_API_KEY
+    else process.env.OPENROUTER_API_KEY = previous
   }
 })
 

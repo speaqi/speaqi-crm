@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server'
 import { formatActivityDate, syncPendingCallTask, updateContactSummary, createActivities } from '@/lib/server/crm'
 import { requireRouteUser } from '@/lib/server/supabase'
 import { isCallableDate, isClosedStatus } from '@/lib/data'
+import { aiApiKey, aiModel, aiUrl } from '@/lib/server/ai-provider'
 
 type VoiceContactCandidate = {
   id: string
@@ -169,12 +170,12 @@ function moveToCallableDate(value: string) {
 }
 
 async function interpretVoiceCommand(transcript: string, candidates: VoiceContactCandidate[]) {
-  const apiKey = process.env.OPENAI_API_KEY
+  const apiKey = aiApiKey()
   if (!apiKey) {
-    throw new Error('OPENAI_API_KEY non configurata')
+    throw new Error('OPENROUTER_API_KEY non configurata')
   }
 
-  const model = process.env.OPENAI_MODEL || 'gpt-5-mini'
+  const model = aiModel(process.env.OPENAI_MODEL, 'gpt-5-mini')
   const nowInRome = new Intl.DateTimeFormat('sv-SE', {
     dateStyle: 'short',
     timeStyle: 'medium',
@@ -197,7 +198,7 @@ async function interpretVoiceCommand(transcript: string, candidates: VoiceContac
     )
     .join('\n')
 
-  const response = await fetch('https://api.openai.com/v1/responses', {
+  const response = await fetch(aiUrl('responses'), {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',

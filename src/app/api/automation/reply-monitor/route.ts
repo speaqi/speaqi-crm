@@ -4,15 +4,16 @@ import { errorMessage } from '@/lib/server/http'
 import { classifyReplyWithAI } from '@/lib/server/ai-ready'
 import { syncContactGmailMessages } from '@/lib/server/gmail'
 import { validateAutomationSecret } from '@/lib/server/automation-auth'
+import { aiApiKey } from '@/lib/server/ai-provider'
 
 export async function POST(request: NextRequest) {
   if (!validateAutomationSecret(request)) {
     return Response.json({ error: 'Unauthorized' }, { status: 401 })
   }
 
-  const apiKey = process.env.OPENAI_API_KEY
+  const apiKey = aiApiKey()
   if (!apiKey) {
-    return Response.json({ error: 'OPENAI_API_KEY not configured' }, { status: 500 })
+    return Response.json({ error: 'OPENROUTER_API_KEY not configured' }, { status: 500 })
   }
 
   try {

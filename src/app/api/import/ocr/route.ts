@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server'
 import { chooseBestContactName } from '@/lib/contact-name'
 import { stringifyCsvRows } from '@/lib/csv-import'
 import { requireRouteUser, requireArea } from '@/lib/server/supabase'
+import { aiApiKey, aiModel, aiUrl } from '@/lib/server/ai-provider'
 
 type OcrExtractedContact = {
   full_name: string | null
@@ -22,7 +23,7 @@ type OcrExtractionResult = {
 
 const MAX_FILES = 12
 const MAX_FILE_SIZE_BYTES = 8 * 1024 * 1024
-const OCR_MODEL = process.env.OPENAI_VISION_MODEL || process.env.OPENAI_MODEL || 'gpt-5-mini'
+const OCR_MODEL = aiModel(process.env.OPENAI_VISION_MODEL, process.env.OPENAI_MODEL, 'gpt-5-mini')
 const OCR_PROMPT = [
   'Analizza l\'immagine come una foto che puo contenere uno o piu biglietti da visita, badge o contatti fiera.',
   'Prima individua tutti i blocchi fisicamente separati: rettangoli di biglietti, card distanziate, badge o aree di testo autonome.',
@@ -78,13 +79,13 @@ async function fileToDataUrl(file: File) {
 }
 
 async function extractContactsFromImage(file: File): Promise<OcrExtractedContact[]> {
-  const apiKey = process.env.OPENAI_API_KEY
+  const apiKey = aiApiKey()
   if (!apiKey) {
-    throw new Error('OPENAI_API_KEY non configurata')
+    throw new Error('OPENROUTER_API_KEY non configurata')
   }
 
   const imageUrl = await fileToDataUrl(file)
-  const response = await fetch('https://api.openai.com/v1/responses', {
+  const response = await fetch(aiUrl('responses'), {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',

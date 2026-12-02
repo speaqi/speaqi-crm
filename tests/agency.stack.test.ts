@@ -45,7 +45,7 @@ const OWNER = '11111111-1111-4111-8111-111111111111'
 const OTHER = '22222222-2222-4222-8222-222222222222'
 const RUN = randomUUID().slice(0, 6).toUpperCase()
 process.env.AGENCY_RENDER_SECRET = 'render-secret-di-prova'
-process.env.OPENAI_API_KEY = 'sk-test-finta'
+process.env.OPENROUTER_API_KEY = 'sk-test-finta'
 
 const jwt = (payload: Record<string, unknown>) => {
   const b = (v: unknown) => Buffer.from(JSON.stringify(v)).toString('base64url')
@@ -58,13 +58,13 @@ const service = client(jwt({ role: 'service_role' }))
 const owner = client(jwt({ role: 'authenticated', sub: OWNER }))
 const other = client(jwt({ role: 'authenticated', sub: OTHER }))
 
-// ---- OpenAI simulato ------------------------------------------------------
+// ---- Modello simulato (OpenRouter) ------------------------------------------------------
 const realFetch = globalThis.fetch
 let nextModelResponse: unknown = null
 const modelRequests: any[] = []
 globalThis.fetch = (async (input: any, init?: any) => {
   const url = typeof input === 'string' ? input : input.url
-  if (String(url).startsWith('https://api.openai.com/')) {
+  if (String(url).startsWith('https://openrouter.ai/api/v1/')) {
     modelRequests.push(JSON.parse(init.body))
     return new Response(JSON.stringify({ status: 'completed', output_text: JSON.stringify(nextModelResponse) }), { status: 200, headers: { 'content-type': 'application/json' } })
   }
