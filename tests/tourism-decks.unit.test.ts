@@ -80,13 +80,13 @@ let key: string | undefined
 beforeEach(() => {
   db = new Db()
   realFetch = globalThis.fetch
-  key = process.env.OPENAI_API_KEY
-  process.env.OPENAI_API_KEY = 'k'
+  key = process.env.OPENROUTER_API_KEY
+  process.env.OPENROUTER_API_KEY = 'k'
 })
 afterEach(() => {
   globalThis.fetch = realFetch
-  if (key === undefined) delete process.env.OPENAI_API_KEY
-  else process.env.OPENAI_API_KEY = key
+  if (key === undefined) delete process.env.OPENROUTER_API_KEY
+  else process.env.OPENROUTER_API_KEY = key
 })
 
 const fields = { destination: 'Capri', entity_id: null, notes: 'Isola dei Faraglioni.', input: { destinazione: 'Capri', ente: 'Capri Tourism' } }

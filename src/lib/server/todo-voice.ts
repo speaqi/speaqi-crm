@@ -1,5 +1,6 @@
 import { resolveProgress, type ProgressLevers } from '@/lib/todo'
 import type { Task, TodoArea, TodoBoardColumn, TodoProgressState } from '@/types'
+import { aiApiKey, aiModel, aiUrl } from '@/lib/server/ai-provider'
 
 /**
  * Da un messaggio parlato alle attività del To Do.
@@ -366,10 +367,10 @@ export async function interpretTodoMessage(
   candidates: TodoVoiceCandidate[],
   columns: Pick<TodoBoardColumn, 'id' | 'label'>[]
 ): Promise<unknown> {
-  const apiKey = process.env.OPENAI_API_KEY
-  if (!apiKey) throw new Error('OPENAI_API_KEY non configurata')
+  const apiKey = aiApiKey()
+  if (!apiKey) throw new Error('OPENROUTER_API_KEY non configurata')
 
-  const model = process.env.OPENAI_MODEL || 'gpt-5-mini'
+  const model = aiModel(process.env.OPENAI_MODEL, 'gpt-5-mini')
   const nowInRome = new Intl.DateTimeFormat('sv-SE', {
     dateStyle: 'short',
     timeStyle: 'short',
@@ -393,7 +394,7 @@ export async function interpretTodoMessage(
 
   const columnList = columns.map((column) => `board_column_id=${column.id} | nome=${column.label}`).join('\n')
 
-  const response = await fetch('https://api.openai.com/v1/responses', {
+  const response = await fetch(aiUrl('responses'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
     body: JSON.stringify({

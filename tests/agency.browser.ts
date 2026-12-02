@@ -1,7 +1,7 @@
 /**
  * Prova end-to-end di Speaqi Agency nel browser, sull'app vera (next build + start) e
  * sullo stack locale (tests/agency-stack): login, nuova proposta con brief e documenti,
- * generazione con l'AI vera (OPENAI_API_KEY), revisione in linguaggio naturale,
+ * generazione con l'AI vera (OPENROUTER_API_KEY), revisione in linguaggio naturale,
  * preventivo dal costruttore esistente, approvazione, link pubblico e PDF.
  *
  *   tests/agency-stack/stack.sh up && source <(tests/agency-stack/stack.sh env)

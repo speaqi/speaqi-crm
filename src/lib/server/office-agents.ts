@@ -131,11 +131,9 @@ export function officeModelKey(): string | undefined {
   return process.env.OPENROUTER_API_KEY_OFFICE?.trim() || process.env.OPENROUTER_API_KEY?.trim() || undefined
 }
 
-/** `gpt-5-mini` → `openai/gpt-5-mini`; un id con `/` resta com'e'. */
-export function toOpenRouterModel(model: string): string {
-  const trimmed = model.trim()
-  return trimmed.includes('/') ? trimmed : `openai/${trimmed.replace(/-\d{4}-\d{2}-\d{2}$/, '')}`
-}
+/** `gpt-5-mini` → `openai/gpt-5-mini`; un id con `/` resta com'e'. Vive in `ai-provider.ts`. */
+export { toOpenRouterModel } from './ai-provider'
+import { toOpenRouterModel } from './ai-provider'
 
 /** Credito OpenRouter (dollari) in centesimi EUR arrotondati per eccesso, a interi come il listino. */
 export function creditCostCents(credits: number, usdToEur = 1): number | null {

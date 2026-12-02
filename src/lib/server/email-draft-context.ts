@@ -12,6 +12,7 @@ import {
   getWineEmailTemplates,
   pickWineEmailTemplate,
 } from '@/lib/email-wine-templates'
+import { aiApiKey, aiModel, aiUrl } from '@/lib/server/ai-provider'
 
 export const SPEAQI_COMUNI_URL = 'https://speaqi.com/comuni'
 export const SPEAQI_RAI3_URL = 'https://www.youtube.com/watch?v=HMb5XQEY4cM'
@@ -131,16 +132,16 @@ export async function researchPublicOrganization(contact: CRMContact): Promise<P
   if (!isPublicOrganizationContact(contact)) return null
   if (process.env.OPENAI_EMAIL_WEB_RESEARCH === 'false') return null
 
-  const apiKey = process.env.OPENAI_API_KEY
+  const apiKey = aiApiKey()
   if (!apiKey) return null
 
   const organization = String(contact.company || contact.name || '').trim()
   const emailDomain = String(contact.email || '').split('@')[1] || ''
   const location = [contact.country, contact.note].filter(Boolean).join(' | ').slice(0, 500)
-  const model = process.env.OPENAI_EMAIL_RESEARCH_MODEL || 'gpt-5-mini'
+  const model = aiModel(process.env.OPENAI_EMAIL_RESEARCH_MODEL, 'gpt-5-mini')
 
   try {
-    const response = await fetch('https://api.openai.com/v1/responses', {
+    const response = await fetch(aiUrl('responses'), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

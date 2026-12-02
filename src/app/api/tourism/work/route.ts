@@ -15,6 +15,7 @@ import {
   takeWorkDraftSlot,
   workDraftText,
 } from '@/lib/server/tourism-work-assistant'
+import { aiApiKey, aiModel, aiUrl } from '@/lib/server/ai-provider'
 
 const requireId = (value: unknown) => {
   if (!isUuid(value)) throw new TourismInputError('ID non valido')
@@ -221,7 +222,7 @@ export async function GET(request: NextRequest) {
       is_admin: auth.isAdmin,
       members,
       rules,
-      ai_configured: Boolean(process.env.OPENAI_API_KEY),
+      ai_configured: Boolean(aiApiKey()),
     })
   } catch (error) {
     return failure(error)
@@ -277,12 +278,12 @@ export async function POST(request: NextRequest) {
         })
       if (body.mode !== 'draft')
         return tourismResponse({ error: 'Modalità non valida' }, 400)
-      const key = process.env.OPENAI_API_KEY
+      const key = aiApiKey()
       if (!key)
         return tourismResponse(
           {
             error:
-              'OPENAI_API_KEY non configurata. Il riepilogo della scheda resta disponibile.',
+              'OPENROUTER_API_KEY non configurata. Il riepilogo della scheda resta disponibile.',
           },
           503,
         )
@@ -291,7 +292,7 @@ export async function POST(request: NextRequest) {
           { error: 'Attendi un minuto prima di generare un’altra bozza.' },
           429,
         )
-      const response = await fetch('https://api.openai.com/v1/responses', {
+      const response = await fetch(aiUrl('responses'), {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${key}`,
@@ -302,7 +303,7 @@ export async function POST(request: NextRequest) {
           buildWorkDraftRequest(
             item as WorkItem,
             (notes || []) as WorkNote[],
-            process.env.OPENAI_TOURISM_WORK_MODEL || 'gpt-5-mini',
+            aiModel(process.env.OPENAI_TOURISM_WORK_MODEL, 'gpt-5-mini'),
           ),
         ),
       })

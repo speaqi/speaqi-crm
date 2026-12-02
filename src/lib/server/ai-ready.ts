@@ -3,6 +3,7 @@ import { syncDealWithContactStatus } from '@/lib/server/deal-ops'
 import { stopWineProjectFollowups } from '@/lib/server/wine-project-automation'
 import { isCallTaskType } from '@/lib/schedule'
 import type { LeadMemory, NextActionSuggestion, SpecLead } from '@/types'
+import { aiApiKey, aiModel, aiUrl } from '@/lib/server/ai-provider'
 
 export type LeadIntent = 'interested' | 'objection' | 'info' | 'not_interested' | 'no_response'
 export type LeadStatus = 'new' | 'contacted' | 'replied' | 'interested' | 'not_interested' | 'call_scheduled' | 'closed'
@@ -829,13 +830,13 @@ async function runStructuredModel<T>(input: {
   system: string
   user: string
 }): Promise<T | null> {
-  const apiKey = process.env.OPENAI_API_KEY
+  const apiKey = aiApiKey()
   if (!apiKey) return null
 
-  const model = process.env.OPENAI_MODEL || 'gpt-5-mini'
+  const model = aiModel(process.env.OPENAI_MODEL, 'gpt-5-mini')
 
   try {
-    const response = await fetch('https://api.openai.com/v1/responses', {
+    const response = await fetch(aiUrl('responses'), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

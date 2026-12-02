@@ -23,6 +23,7 @@ import {
   EMAIL_SENDER_ROLE,
 } from '@/lib/email-ai-framework'
 import type { CRMContact, GmailMessage } from '@/types'
+import { aiApiKey, aiModel, aiUrl } from '@/lib/server/ai-provider'
 
 export type GeneratedEmail = {
   subject: string
@@ -160,10 +161,10 @@ async function generateEmail(input: {
   wineTemplateId?: string | null
   modelCall?: DraftModelCall
 }): Promise<GeneratedEmail | null> {
-  const apiKey = process.env.OPENAI_API_KEY
+  const apiKey = aiApiKey()
   if (!apiKey && !input.modelCall) return null
 
-  const model = process.env.OPENAI_MODEL || 'gpt-4o-mini'
+  const model = aiModel(process.env.OPENAI_MODEL, 'gpt-4o-mini')
   const segmentGuidance = buildEmailSegmentGuidance(input.contact, input.settings, {
     followupMode: input.followupMode,
     wineTemplateId: input.wineTemplateId,
@@ -240,7 +241,7 @@ async function generateEmail(input: {
       if (input.modelCall) {
         text = await input.modelCall({ system, user: correction ? `${user}\n\n## Correzioni obbligatorie\n${correction}` : user, maxOutputTokens: 1400 })
       } else {
-      const response = await fetch('https://api.openai.com/v1/chat/completions', {
+      const response = await fetch(aiUrl('chat/completions'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

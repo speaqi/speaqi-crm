@@ -10,6 +10,7 @@ import {
   type DeckTemplate,
   type DeckWarning
 } from '../tourism-deck'
+import { aiApiKey, aiModel, aiUrl } from '@/lib/server/ai-provider'
 
 // L'agente che personalizza la presentazione. Legge il testo scritto dall'utente, i
 // documenti (PDF, Word, testo) e le foto, e riscrive le slide del modello per la destinazione.
@@ -151,14 +152,14 @@ export function parseAgentResponse(payload: ProviderPayload): { generated: { sli
 }
 
 export async function runDeckAgent(args: DeckAgentArgs, fetcher: typeof fetch = fetch): Promise<DeckAgentResult> {
-  const apiKey = process.env.OPENAI_API_KEY
-  if (!apiKey) throw new Error('OPENAI_API_KEY non configurata')
-  const model = process.env.OPENAI_TOURISM_DECK_MODEL || process.env.OPENAI_MODEL || 'gpt-5-mini'
+  const apiKey = aiApiKey()
+  if (!apiKey) throw new Error('OPENROUTER_API_KEY non configurata')
+  const model = aiModel(process.env.OPENAI_TOURISM_DECK_MODEL, process.env.OPENAI_MODEL, 'gpt-5-mini')
   const body = JSON.stringify(buildAgentRequest(args, model))
 
   let payload: ProviderPayload | null = null
   for (let attempt = 0; attempt < 2 && !payload; attempt++) {
-    const response = await fetcher('https://api.openai.com/v1/responses', {
+    const response = await fetcher(aiUrl('responses'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
       signal: AbortSignal.timeout(150_000),

@@ -19,8 +19,8 @@ const args = (over: Partial<DeckAgentArgs> = {}): DeckAgentArgs => ({
 const reply = (slides: unknown[], missing: string[] = []) => ({ ok: true, status: 200, json: async () => ({ output_text: JSON.stringify({ slides, missing }) }) }) as unknown as Response
 
 let saved: string | undefined
-beforeEach(() => { saved = process.env.OPENAI_API_KEY; process.env.OPENAI_API_KEY = 'test-key' })
-afterEach(() => { if (saved === undefined) delete process.env.OPENAI_API_KEY; else process.env.OPENAI_API_KEY = saved })
+beforeEach(() => { saved = process.env.OPENROUTER_API_KEY; process.env.OPENROUTER_API_KEY = 'test-key' })
+afterEach(() => { if (saved === undefined) delete process.env.OPENROUTER_API_KEY; else process.env.OPENROUTER_API_KEY = saved })
 
 test('la richiesta porta testo, documenti, PDF e foto, e dice che sono dati', () => {
   const body = buildAgentRequest(args(), 'm')
@@ -66,9 +66,9 @@ test('la risposta si fonde, un importo inventato e una foto estranea vengono fer
 })
 
 test('senza chiave non parte nessuna chiamata', async () => {
-  delete process.env.OPENAI_API_KEY
+  delete process.env.OPENROUTER_API_KEY
   let called = false
-  await assert.rejects(runDeckAgent(args(), (async () => { called = true; return reply([]) }) as unknown as typeof fetch), /OPENAI_API_KEY/)
+  await assert.rejects(runDeckAgent(args(), (async () => { called = true; return reply([]) }) as unknown as typeof fetch), /OPENROUTER_API_KEY/)
   assert.equal(called, false)
 })
 

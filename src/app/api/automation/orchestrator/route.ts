@@ -13,6 +13,7 @@ import {
   validateGeneratedDraft,
 } from '@/lib/server/email-draft-context'
 import { buildEmailAiPolicy } from '@/lib/email-ai-framework'
+import { aiApiKey, aiModel, aiUrl } from '@/lib/server/ai-provider'
 
 // ─── Scanner: find contacts needing follow-up ───
 
@@ -128,7 +129,7 @@ async function callOpenAI(
 
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
-      const response = await fetch('https://api.openai.com/v1/chat/completions', {
+      const response = await fetch(aiUrl('chat/completions'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -355,12 +356,12 @@ export async function POST(request: NextRequest) {
     return Response.json({ error: 'Unauthorized' }, { status: 401 })
   }
 
-  const apiKey = process.env.OPENAI_API_KEY
+  const apiKey = aiApiKey()
   if (!apiKey) {
-    return Response.json({ error: 'OPENAI_API_KEY not configured' }, { status: 500 })
+    return Response.json({ error: 'OPENROUTER_API_KEY not configured' }, { status: 500 })
   }
 
-  const model = process.env.OPENAI_MODEL || 'gpt-4o-mini'
+  const model = aiModel(process.env.OPENAI_MODEL, 'gpt-4o-mini')
 
   try {
     const body = await request.json().catch(() => ({}))

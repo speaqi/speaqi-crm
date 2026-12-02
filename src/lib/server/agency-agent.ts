@@ -19,6 +19,7 @@ import {
   type AgencyWarning,
   type ThemeStyle
 } from '../agency'
+import { aiApiKey, aiModel, aiUrl } from '@/lib/server/ai-provider'
 
 // L'agente di Speaqi Agency. Due compiti, una chiamata ciascuno:
 // - generate: legge brief, materiali e sito, separa fatti verificati, ipotesi e dati
@@ -252,7 +253,7 @@ function materialContent(materials: AgencyMaterials, { withMedia }: { withMedia:
 // Una proposta Agency vale più di una bozza email: il default è un modello di fascia alta,
 // indipendente da OPENAI_MODEL (che resta quello, economico, delle email). Provato con
 // gpt-5.1: 55-75 s per una presentazione di 12-14 slide, 25-45 s per una revisione.
-export const agencyModel = () => process.env.OPENAI_AGENCY_MODEL || 'gpt-5.1'
+export const agencyModel = () => aiModel(process.env.OPENAI_AGENCY_MODEL, 'gpt-5.1')
 const reasoningFor = (model: string) => (/^(gpt-5|o\d)/i.test(model) ? { reasoning: { effort: 'low' } } : {})
 
 export function buildGenerateRequest(args: GenerateArgs, model: string) {
@@ -320,11 +321,11 @@ export function responseJson(payload: ProviderPayload): Record<string, unknown> 
 }
 
 async function callModel(body: unknown, fetcher: typeof fetch): Promise<ProviderPayload> {
-  const apiKey = process.env.OPENAI_API_KEY
-  if (!apiKey) throw new Error('OPENAI_API_KEY non configurata: l’agente non può generare. Puoi comunque costruire la presentazione a mano.')
+  const apiKey = aiApiKey()
+  if (!apiKey) throw new Error('OPENROUTER_API_KEY non configurata: l’agente non può generare. Puoi comunque costruire la presentazione a mano.')
   const serialized = JSON.stringify(body)
   for (let attempt = 0; attempt < 2; attempt++) {
-    const response = await fetcher('https://api.openai.com/v1/responses', {
+    const response = await fetcher(aiUrl('responses'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
       signal: AbortSignal.timeout(240_000),
