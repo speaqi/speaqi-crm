@@ -49,3 +49,13 @@ test('dal piano del modello restano solo settori veri e paesi ISO', () => {
   assert.deepEqual(plan.countries, ['IT'])
   assert.deepEqual(plan.titles, [], 'i ruoli valgono solo per le persone')
 })
+
+test('un elenco incollato diventa parole chiave, una frase no', async () => {
+  const { parseKeywordList, MAX_KEYWORDS } = await import('../src/lib/leadocean-plan')
+  const list = parseKeywordList('hamburger\n\nburger\nhamburgeria\nsmash burger\npub\nBBQ\nbbq\n- irish pub')
+  assert.deepEqual(list, ['hamburger', 'burger', 'hamburgeria', 'smash burger', 'pub', 'BBQ', 'irish pub'])
+  assert.deepEqual(parseKeywordList('pub, birreria, steakhouse'), ['pub', 'birreria', 'steakhouse'])
+  assert.equal(parseKeywordList('pub e birrerie in Irlanda'), null)
+  assert.equal(parseKeywordList('agenzie viaggi tedesche che vendono l’Italia, con sede a Berlino, con più di dieci dipendenti'), null)
+  assert.equal(parseKeywordList(Array.from({ length: 80 }, (_, i) => `parola${i}`).join('\n'))?.length, MAX_KEYWORDS)
+})

@@ -3,14 +3,14 @@ import { requireRouteUser } from '@/lib/server/supabase'
 import industries from '@/lib/leadocean-industries.json'
 import { LEADOCEAN_CATEGORIES, categorySearchFilters } from '@/lib/leadocean-categories'
 import { COMPANY_CSV_HEADER, cleanDomain, companyCsvRow, toCsv, toTourismRecord, type LeadOceanCompany, type SkipReason } from '@/lib/leadocean-import'
-import { PLAN_SCHEMA, acceptPlan, planPrompt } from '@/lib/leadocean-plan'
+import { MAX_KEYWORDS, PLAN_SCHEMA, acceptPlan, planPrompt } from '@/lib/leadocean-plan'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 300
 
 const API = 'https://api.leadocean.io'
 /** Aziende in un CSV: si paginano qui (100 a pagina), quindi un tetto basso. Persone: esportazione asincrona di LeadOcean. */
-const MAX_COMPANY_EXPORT = 2000
+const MAX_COMPANY_EXPORT = 5000
 const MAX_PEOPLE_EXPORT = 10000
 const PLAN_MODEL = process.env.LEADOCEAN_PLAN_MODEL || 'openai/gpt-5-mini'
 
@@ -56,11 +56,17 @@ function buildFilters(body: Body, kind: 'companies' | 'people') {
   if (kind === 'people' && companyCountry) filters.hqCountry = [companyCountry]
 
   // Parole chiave in più dal piano: si sommano a quelle delle categorie.
-  const keywords = strList(body.keywords, 25, 60)
+  const keywords = strList(body.keywords, MAX_KEYWORDS, 60)
   if (keywords.length) {
     const field = kind === 'companies' ? 'keywords' : 'companyKeywords'
     filters[field] = [...new Set([...((filters[field] as string[]) || []), ...keywords])]
   }
+
+  // Settori da togliere: un elenco di parole ampio («panini», «pub») pesca anche chi fa macchine o edilizia.
+  const excluded = strList(body.excludeIndustries, 30)
+  const badExcluded = excluded.find((name) => !(industries as string[]).includes(name))
+  if (badExcluded) throw new InputError(`Settore non riconosciuto: ${badExcluded}.`)
+  if (excluded.length) filters.excludeIndustry = excluded
 
   const cities = strList(body.cities, 10, 60)
   if (cities.length) filters[kind === 'companies' ? 'hqCity' : 'city'] = cities
@@ -295,7 +301,13 @@ export async function POST(request: NextRequest) {
   const meta = json.meta ?? data.meta ?? {}
   const unsupported = unsupportedError(meta, data)
   if (unsupported) return unsupported
-  if (countOnly) return Response.json({ total: data.total ?? meta.total ?? null, unsupportedFilters: [] })
+  if (countOnly) {
+    const facets = (data.facets ?? meta.facets ?? {}).industry
+    const byIndustry = Array.isArray(facets)
+      ? facets.map((f: any) => ({ value: String(f?.value || ''), count: Number(f?.count) || 0 })).filter((f: { value: string }) => f.value).slice(0, 20)
+      : []
+    return Response.json({ total: data.total ?? meta.total ?? null, industries: byIndustry, unsupportedFilters: [] })
+  }
   // Only return the fields needed by the interface; never expose contact enrichment.
   const items = rowsOf(json).map((row: any) => {
     if (kind === 'companies') return companyRow(row)

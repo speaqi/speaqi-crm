@@ -70,3 +70,30 @@ export function planPrompt(request: string) {
     `Richiesta: ${request}`,
   ].join('\n')
 }
+
+/** Quante parole chiave accetta una ricerca: oltre, LeadOcean diventa lento e i risultati rumorosi. */
+export const MAX_KEYWORDS = 60
+
+/**
+ * Un elenco incollato («hamburger / pub / birreria…», una per riga o separate da virgole)
+ * diventa direttamente l'elenco di parole chiave, senza passare dal modello.
+ * Restituisce null se il testo è una frase da far capire al modello.
+ */
+export function parseKeywordList(text: string): string[] | null {
+  const parts = text
+    .split(/[\n;,|]+/)
+    .map((part) => part.replace(/^[\s\-–•*·\d.)]+/, '').replace(/\s+/g, ' ').trim())
+    .filter(Boolean)
+  if (parts.length < 3) return null
+  // Una frase spezzata dalle virgole ha pezzi lunghi: non è un elenco.
+  if (parts.some((part) => part.length > 40 || part.split(' ').length > 4)) return null
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const part of parts) {
+    const key = part.toLocaleLowerCase('it')
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push(part)
+  }
+  return out.slice(0, MAX_KEYWORDS)
+}

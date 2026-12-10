@@ -8,19 +8,21 @@ import styles from './page.module.css'
 import industries from '@/lib/leadocean-industries.json'
 import { LEADOCEAN_CATEGORY_GROUPS } from '@/lib/leadocean-categories'
 import { SKIP_LABELS, type SkipReason } from '@/lib/leadocean-import'
+import { MAX_KEYWORDS, parseKeywordList } from '@/lib/leadocean-plan'
 
 type Kind = 'companies' | 'people'
 type Result = { id?: string; name: string; domain?: string; description?: string; industry?: string; industries?: string[]; city?: string; region?: string; country?: string; employees?: number | null; employeesCode?: string; linkedin?: string; decisionMakers?: number | null; headline?: string; company?: string; title?: string; hasEmail?: boolean; emailStatus?: string }
-type ResponseData = { items?: Result[]; total: number | null; nextCursor?: string | null; depthCapped?: boolean; unsupportedFilters?: string[]; notice?: string | null }
+type Facet = { value: string; count: number }
+type ResponseData = { items?: Result[]; total: number | null; industries?: Facet[]; nextCursor?: string | null; depthCapped?: boolean; unsupportedFilters?: string[]; notice?: string | null }
 /** Filtri a elenco che arrivano dal piano («Descrivi cosa cerchi») e si possono togliere uno per uno. */
-type Extra = { industries: string[]; keywords: string[]; countries: string[]; cities: string[]; titles: string[] }
+type Extra = { industries: string[]; keywords: string[]; countries: string[]; cities: string[]; titles: string[]; excludeIndustries: string[] }
 type Filters = { query: string; country: string; industry: string; title: string; domain: string; companyCountry: string; categories: string[]; extra: Extra }
-type Plan = Extra & { kind: Kind; explanation: string }
+type Plan = Omit<Extra, 'excludeIndustries'> & { kind: Kind; explanation: string }
 type ExportState = { kind: Kind; id?: string; status: string; rows?: number | null; downloadUrl?: string | null; error?: string | null }
 
-const noExtra: Extra = { industries: [], keywords: [], countries: [], cities: [], titles: [] }
+const noExtra: Extra = { industries: [], keywords: [], countries: [], cities: [], titles: [], excludeIndustries: [] }
 const empty: Filters = { query: '', country: '', industry: '', title: '', domain: '', companyCountry: '', categories: [], extra: noExtra }
-const EXTRA_LABELS: Record<keyof Extra, string> = { industries: 'Settori', keywords: 'Parole chiave', countries: 'Paesi', cities: 'Città', titles: 'Ruoli' }
+const EXTRA_LABELS: Record<keyof Extra, string> = { industries: 'Settori', keywords: 'Parole chiave', countries: 'Paesi', cities: 'Città', titles: 'Ruoli', excludeIndustries: 'Settori esclusi' }
 
 function safeUrl(value?: string, domain = false) {
   if (!value) return null
@@ -41,6 +43,7 @@ export default function LeadOceanPage() {
   const [planner, setPlanner] = useState(false)
   const [items, setItems] = useState<Result[]>([])
   const [total, setTotal] = useState<number | null>(null)
+  const [facets, setFacets] = useState<Facet[]>([])
   const [cursor, setCursor] = useState<string | null>(null)
   const [depthCapped, setDepthCapped] = useState(false)
   const [warnings, setWarnings] = useState<string[]>([])
@@ -61,7 +64,23 @@ export default function LeadOceanPage() {
   function update(field: Exclude<keyof Filters, 'categories' | 'extra'>, value: string) { setFilters(f => ({ ...f, [field]: value })) }
   function toggleCategory(id: string) { setFilters(f => ({ ...f, categories: f.categories.includes(id) ? f.categories.filter(item => item !== id) : [...f.categories, id] })) }
   function removeExtra(group: keyof Extra, value: string) { setFilters(f => ({ ...f, extra: { ...f.extra, [group]: f.extra[group].filter(item => item !== value) } })) }
-  function resetResults() { setItems([]); setTotal(null); setCursor(null); setDepthCapped(false); setWarnings([]); setSearched(false); setActive(null); setError(''); setSelected(new Set()); setImportNote('') }
+  function resetResults() { setItems([]); setTotal(null); setFacets([]); setCursor(null); setDepthCapped(false); setWarnings([]); setSearched(false); setActive(null); setError(''); setSelected(new Set()); setImportNote('') }
+
+  /** Conta gratis e mostra in quali settori cadono i risultati, per togliere quelli fuori tema. */
+  async function countFor(nextKind: Kind, nextFilters: Filters) {
+    const data = await apiFetch<ResponseData>('/api/leadocean', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...payload(nextKind, nextFilters), action: 'count' }) })
+    setTotal(data.total)
+    setFacets(nextKind === 'companies' ? data.industries || [] : [])
+    if (data.total != null) setExportLimit(String(Math.min(data.total, nextKind === 'companies' ? 5000 : 10000) || 1))
+    return data
+  }
+
+  async function excludeIndustry(name: string) {
+    const nextFilters: Filters = { ...filters, extra: { ...filters.extra, excludeIndustries: [...filters.extra.excludeIndustries, name] } }
+    resetResults(); setFilters(nextFilters); setBusy('count')
+    try { await countFor(kind, nextFilters) } catch (err) { setError(err instanceof Error ? err.message : 'Conteggio non riuscito.') }
+    finally { setBusy('') }
+  }
 
   async function run(action: 'count' | 'search', next = false) {
     const chosen = next && active ? active : { kind, filters }
@@ -70,9 +89,10 @@ export default function LeadOceanPage() {
       const data = await apiFetch<ResponseData>('/api/leadocean', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...payload(chosen.kind, chosen.filters), action, cursor: next ? cursor : undefined }) })
       setWarnings([...(data.unsupportedFilters?.length ? [`Filtri non applicati da LeadOcean: ${data.unsupportedFilters.join(', ')}. I risultati potrebbero essere più ampi.`] : []), ...(data.notice ? [data.notice] : [])])
       setTotal(data.total)
+      if (action === 'count') setFacets(chosen.kind === 'companies' ? data.industries || [] : [])
       if (action === 'search') { setItems(data.items || []); setCursor(data.nextCursor || null); setDepthCapped(Boolean(data.depthCapped)); setSearched(true); setActive(chosen); setSelected(new Set()) }
       else { setItems([]); setCursor(null); setSearched(false); setActive(null) }
-      if (data.total != null) setExportLimit(String(Math.min(data.total, chosen.kind === 'companies' ? 2000 : 10000) || 1))
+      if (data.total != null) setExportLimit(String(Math.min(data.total, chosen.kind === 'companies' ? 5000 : 10000) || 1))
     } catch (e) { setError(e instanceof Error ? e.message : 'Ricerca non riuscita.') }
     finally { setBusy('') }
   }
@@ -82,16 +102,24 @@ export default function LeadOceanPage() {
     e.preventDefault()
     if (!request.trim()) return
     setBusy('plan'); setError('')
+    // Un elenco incollato si usa così com'è: tutte le parole, nessun settore che restringa, nessun costo.
+    const list = parseKeywordList(request)
+    if (list) {
+      const nextFilters: Filters = { ...empty, country: filters.country, extra: { ...noExtra, keywords: list } }
+      resetResults(); setKind('companies'); setFilters(nextFilters)
+      setExplanation(`Cerco le aziende che usano almeno una di queste ${list.length} parole${list.length === MAX_KEYWORDS ? ` (ne tengo al massimo ${MAX_KEYWORDS})` : ''}. Se compaiono settori fuori tema, toglili con «Escludi».`)
+      try { await countFor('companies', nextFilters) } catch (err) { setError(err instanceof Error ? err.message : 'Conteggio non riuscito.') }
+      finally { setBusy('') }
+      return
+    }
     try {
       const { plan } = await apiFetch<{ plan: Plan }>('/api/leadocean', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'plan', request }) })
-      const nextFilters: Filters = { ...empty, extra: { industries: plan.industries, keywords: plan.keywords, countries: plan.countries, cities: plan.cities, titles: plan.titles } }
+      const nextFilters: Filters = { ...empty, extra: { ...noExtra, industries: plan.industries, keywords: plan.keywords, countries: plan.countries, cities: plan.cities, titles: plan.titles } }
       resetResults()
       setKind(plan.kind)
       setFilters(nextFilters)
       setExplanation(plan.explanation)
-      const data = await apiFetch<ResponseData>('/api/leadocean', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...payload(plan.kind, nextFilters), action: 'count' }) })
-      setTotal(data.total)
-      if (data.total != null) setExportLimit(String(Math.min(data.total, plan.kind === 'companies' ? 2000 : 10000) || 1))
+      await countFor(plan.kind, nextFilters)
     } catch (err) { setError(err instanceof Error ? err.message : 'Non sono riuscito a preparare la ricerca.') }
     finally { setBusy('') }
   }
@@ -161,12 +189,13 @@ export default function LeadOceanPage() {
     {configured === false && <div className={styles.setup} role="status"><strong>Collegamento da completare</strong><p>La connessione usata dall’assistente non è automaticamente disponibile nel CRM. Per attivare la ricerca live occorre configurare la chiave API LeadOcean sul server.</p></div>}
 
     <form className={styles.ask} onSubmit={makePlan}>
-      <label htmlFor="leadocean-ask"><span>00 / DESCRIVI COSA CERCHI</span>Scrivi cosa ti serve: preparo io settori, parole chiave e paesi</label>
+      <label htmlFor="leadocean-ask"><span>00 / DESCRIVI COSA CERCHI</span>Scrivi cosa ti serve, o incolla un elenco di categorie: preparo io la ricerca</label>
       <div className={styles.askRow}>
-        <input id="leadocean-ask" value={request} onChange={e => setRequest(e.target.value)} maxLength={600} placeholder="Es. pub e birrerie in Irlanda e Regno Unito · agenzie viaggi tedesche che vendono l’Italia · titolari di cantine in Toscana" />
-        <button className={styles.primary} type="submit" disabled={disabled || !planner || !request.trim()}>{busy === 'plan' ? 'Preparo i filtri…' : 'Prepara la ricerca →'}</button>
+        <textarea id="leadocean-ask" rows={request.includes('\n') ? 8 : 2} value={request} onChange={e => setRequest(e.target.value)} maxLength={3000} placeholder={'Una frase: «pub e birrerie in Irlanda» · «agenzie viaggi tedesche che vendono l’Italia»\noppure un elenco di categorie, una per riga o separate da virgole: hamburger, pub, birreria, steakhouse…'} />
+        <button className={styles.primary} type="submit" disabled={disabled || !request.trim() || (!planner && !parseKeywordList(request))}>{busy === 'plan' ? 'Preparo i filtri…' : 'Prepara la ricerca →'}</button>
       </div>
-      {!planner && configured && <p className={styles.askHint}>Manca la chiave OpenRouter sul server: la ricerca a parole non è disponibile, restano i filtri qui sotto.</p>}
+      <p className={styles.askHint}>Con un elenco cerco le aziende che usano <strong>almeno una</strong> delle parole, gratis e senza modello. Per un paese scrivi il codice nel campo «Paese» qui sotto (es. IT) prima di premere.</p>
+      {!planner && configured && <p className={styles.askHint}>Manca la chiave OpenRouter sul server: le frasi non si possono interpretare, gli elenchi sì.</p>}
       {explanation && <p className={styles.askHint}>{explanation} Controlla i filtri qui sotto, togli quelli che non servono, poi conta o cerca.</p>}
     </form>
 
@@ -195,9 +224,9 @@ export default function LeadOceanPage() {
 
         <div className={styles.exportBox}>
           <div className={styles.sectionTitle}><div><span>03 / SCARICA</span><h2>Esporta in CSV</h2></div></div>
-          <p>{kind === 'companies' ? 'Aziende con sito, settore, città, paese, dipendenti e LinkedIn (massimo 2.000).' : 'Persone con ruolo, azienda e fino a tre email con il loro stato di verifica (massimo 10.000). LeadOcean prepara il file in qualche minuto.'} Ogni riga costa un’unità LeadOcean.</p>
+          <p>{kind === 'companies' ? 'Aziende con sito, settore, città, paese, dipendenti e LinkedIn (massimo 5.000 per volta: oltre, dividi per paese).' : 'Persone con ruolo, azienda e fino a tre email con il loro stato di verifica (massimo 10.000). LeadOcean prepara il file in qualche minuto.'} Ogni riga costa un’unità LeadOcean.</p>
           <div className={styles.askRow}>
-            <input type="number" min={1} max={kind === 'companies' ? 2000 : 10000} value={exportLimit} onChange={e => setExportLimit(e.target.value)} aria-label="Righe da esportare" />
+            <input type="number" min={1} max={kind === 'companies' ? 5000 : 10000} value={exportLimit} onChange={e => setExportLimit(e.target.value)} aria-label="Righe da esportare" />
             <button className={styles.secondary} type="button" disabled={disabled || (exporting?.status === 'running') || (!!exporting?.id && !exporting.downloadUrl && !['failed', 'cancelled', 'error'].includes(exporting.status))} onClick={() => void startExport()}>{exporting?.status === 'running' ? 'Preparo il CSV…' : 'Scarica CSV'}</button>
           </div>
           {exporting && <p className={styles.askHint} role="status">
@@ -211,6 +240,11 @@ export default function LeadOceanPage() {
       <section className={styles.results} aria-live="polite"><div className={styles.sectionTitle}><div><span>02 / RISULTATI</span><h2>{searched ? kind === 'companies' ? 'Aziende trovate' : 'Persone trovate' : 'Il tuo esploratore'}</h2></div>{total !== null && <div className={styles.total}><strong>{format(total)}</strong><small>risultati corrispondenti</small></div>}</div>
         {error && <p className={styles.alert} role="alert">{error}</p>}{warnings.map(w => <p className={styles.alert} key={w}>{w}</p>)}
         {importNote && <p className={styles.notice} role="status">{importNote}</p>}
+        {facets.length > 0 && <div className={styles.facets}>
+          <h3>In quali settori cadono i risultati</h3>
+          <p>Togli quelli fuori tema: il conteggio si aggiorna subito.</p>
+          <ul>{facets.map(f => <li key={f.value}><span>{f.value}</span><strong>{format(f.count)}</strong><button type="button" disabled={!!busy} onClick={() => void excludeIndustry(f.value)}>Escludi</button></li>)}</ul>
+        </div>}
         {searched && kind === 'companies' && items.length > 0 && <div className={styles.bulk}>
           <label><input type="checkbox" checked={selected.size === items.length} onChange={e => setSelected(e.target.checked ? new Set(items.map((_, i) => i)) : new Set())} /> Seleziona tutte ({items.length})</label>
           <button className={styles.secondary} type="button" disabled={!!busy || selected.size === 0} onClick={() => void importSelected()}>{busy === 'import' ? 'Aggiungo…' : `Aggiungi ${selected.size || ''} a Tourism Intelligence`}</button>
