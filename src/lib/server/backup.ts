@@ -164,18 +164,74 @@ export function backupDegraded(result: Pick<BackupResult, 'storage' | 'email' | 
   return result.storage !== 'ok' || emailFailed || r2Failed || noOffsiteCopy
 }
 
-async function fetchAllRows(supabase: any, table: string) {
+/**
+ * Colonne di ordinamento uniche: su queste si pagina per chiave (`> ultimo valore`),
+ * che usa l'indice e costa uguale dalla prima all'ultima pagina. Con OFFSET le
+ * ultime pagine dei 60 mila contatti superavano lo statement timeout di Supabase
+ * (57014) e il backup falliva ogni notte. Vale per `id` e per le tabelle la cui
+ * colonna d'ordinamento e' chiave primaria; le altre restano a OFFSET.
+ */
+const KEYSET_TABLES_WITHOUT_ID = new Set(['tourism_taxonomy', 'whatsapp_notification_settings', 'wine_project_automation_settings'])
+
+/** Messaggio leggibile anche da un PostgrestError, che non e' un `Error`: prima finiva scritto `[object Object]`. */
+export function backupErrorText(error: unknown) {
+  if (error instanceof Error) return error.message
+  if (error && typeof error === 'object') {
+    const value = error as { message?: unknown; code?: unknown; details?: unknown }
+    const parts = [value.code, value.message, value.details].filter((part) => typeof part === 'string' && part)
+    if (parts.length) return parts.join(' · ')
+    try {
+      return JSON.stringify(error)
+    } catch {
+      return 'errore sconosciuto'
+    }
+  }
+  return String(error)
+}
+
+const isTransient = (error: unknown) => {
+  const code = (error as { code?: unknown } | null)?.code
+  const text = backupErrorText(error)
+  return code === '57014' || /timeout|ECONNRESET|fetch failed|50[234]/i.test(text)
+}
+
+async function fetchPage(run: () => Promise<{ data: unknown[] | null; error: unknown }>) {
+  for (let attempt = 1; ; attempt += 1) {
+    const { data, error } = await run()
+    if (!error) return (data || []) as Record<string, unknown>[]
+    if (attempt >= 3 || !isTransient(error)) throw error
+    await new Promise((resolve) => setTimeout(resolve, 1500 * attempt))
+  }
+}
+
+export async function fetchAllRows(supabase: any, table: string) {
   const rows: unknown[] = []
+  const column = BACKUP_ORDER[table] || 'id'
+
+  if (column === 'id' || KEYSET_TABLES_WITHOUT_ID.has(table)) {
+    let last: unknown = null
+    for (;;) {
+      const page = await fetchPage(() => {
+        let query = supabase.from(table).select('*').order(column, { ascending: true }).limit(PAGE_SIZE)
+        if (last !== null) query = query.gt(column, last)
+        return query
+      })
+      rows.push(...page)
+      if (page.length < PAGE_SIZE) break
+      last = page[page.length - 1][column]
+      if (last === null || last === undefined) throw new Error(`${table}: colonna ${column} vuota, paginazione impossibile`)
+    }
+    return rows
+  }
 
   for (let from = 0; ; from += PAGE_SIZE) {
-    const { data, error } = await supabase
-      .from(table)
-      .select('*')
-      .order(BACKUP_ORDER[table] || 'id', { ascending: true })
-      .range(from, from + PAGE_SIZE - 1)
-
-    if (error) throw error
-    const page = data || []
+    const page = await fetchPage(() =>
+      supabase
+        .from(table)
+        .select('*')
+        .order(column, { ascending: true })
+        .range(from, from + PAGE_SIZE - 1)
+    )
     rows.push(...page)
     if (page.length < PAGE_SIZE) break
   }
@@ -229,7 +285,7 @@ export async function runDatabaseBackup(
       tables[table] = { rows: rows.length }
     } catch (error) {
       failed += 1
-      tables[table] = { error: error instanceof Error ? error.message : String(error) }
+      tables[table] = { error: backupErrorText(error) }
     }
   }
 

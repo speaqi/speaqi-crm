@@ -1,9 +1,18 @@
 import { NextRequest } from 'next/server'
 import { createServiceRoleClient } from '@/lib/server/supabase'
+import { loadWineProjectAutomationSettings } from '@/lib/server/wine-project-automation'
 import {
   createWineProjectCampaignToken,
   verifyWineProjectShortLinkToken,
 } from '@/lib/server/wine-project-campaign-token'
+
+/** Origine pubblica del CRM: dietro Railway request.url porta l'host interno. */
+function publicOrigin(request: NextRequest) {
+  const configured = process.env.CRM_PUBLIC_URL || process.env.APP_BASE_URL || process.env.NEXT_PUBLIC_APP_URL
+  if (configured) return configured
+  const host = request.headers.get('x-forwarded-host') || request.headers.get('host')
+  return host ? `https://${host}` : request.nextUrl.origin
+}
 
 function firstName(value: string) {
   return String(value || '').trim().split(/\s+/)[0] || ''
@@ -22,6 +31,13 @@ export async function GET(request: NextRequest) {
   if (error || !data) return Response.json({ error: 'Link non trovato' }, { status: 404 })
 
   const contact = Array.isArray(data.contacts) ? data.contacts[0] : data.contacts
+
+  // Demo generica (predefinita): la pagina e' nel CRM e non dipende da speaqi.com
+  // ne' da WINE_PROJECT_DEMO_ACCESS_TOKEN. Il link firmato resta lo stesso.
+  const settings = await loadWineProjectAutomationSettings(supabase, data.user_id)
+  if (settings.demo_mode === 'generic') {
+    return Response.redirect(new URL(`/cantina/${encodeURIComponent(request.nextUrl.searchParams.get('t') || '')}`, publicOrigin(request)), 302)
+  }
   const demoAccessToken = process.env.WINE_PROJECT_DEMO_ACCESS_TOKEN
   if (!demoAccessToken) return Response.json({ error: 'WINE_PROJECT_DEMO_ACCESS_TOKEN non configurato' }, { status: 500 })
 

@@ -24,43 +24,56 @@ export type WineProjectAutomationSettings = {
   fourth_followup_days: number
   fifth_followup_days: number
   sequence_templates: WineProjectSequenceTemplate[]
+  /**
+   * Dove porta il pulsante delle email: `generic` = la demo generica servita dal
+   * CRM (`/cantina/<token>`) con il modulo «Richiamatemi»; `speaqi` = la demo
+   * personalizzata su speaqi.com, che legge il sito della cantina.
+   */
+  demo_mode: WineDemoMode
+  /** Membro del team (nome in team_members) a cui vanno le cantine da richiamare. */
+  lead_responsible: string | null
 }
 
+export type WineDemoMode = 'generic' | 'speaqi'
+
+/**
+ * La sequenza della demo generica (dicembre 2026). La demo personalizzata
+ * leggeva il sito di ogni cantina e si rompeva fra CRM e Speaqi: le email
+ * promettevano «la vostra cantina è già pronta» e il link a volte non portava
+ * da nessuna parte. Ora il pulsante apre un esempio vero (San Salvatore 1988) e
+ * chiede solo «volete essere richiamati?». Niente promesse su una pagina
+ * costruita per loro: non esiste.
+ */
 export const DEFAULT_WINE_PROJECT_SEQUENCE_TEMPLATES: WineProjectSequenceTemplate[] = [
   {
     sequence: 1,
-    label: 'La vostra cantina è già pronta',
+    label: 'Un esempio vero, in due minuti',
     condition: 'all',
-    subject: 'Abbiamo messo {{azienda}} su Speaqi',
+    subject: 'Come una cantina racconta i suoi vini in 12 lingue',
     body: `Buongiorno {{nome}},
 
-sono Massimo Morgante, ci eravamo sentiti dopo Vinitaly con {{azienda}}.
+sono Massimo Morgante, fondatore di Speaqi. Le scrivo in vista di Vinitaly perché credo che quello che facciamo possa interessare a {{azienda}}.
 
-Nel frattempo Speaqi si è evoluta e abbiamo fatto un test sulla vostra cantina: abbiamo importato automaticamente azienda e vini e creato una prima versione multilingua con **AI Concierge**.
+Con Speaqi una cantina racconta una volta i propri vini, la storia e il territorio, e chi inquadra il QR sulla bottiglia li trova **nella propria lingua**: testo, audio e risposte alle domande, senza rifare il sito.
 
-Prima di raccontarvi cosa può fare, preferisco farvela vedere:
+Più che spiegarlo preferisco farglielo vedere su una cantina che lo usa già:
 
-Qui c'è **{{azienda}}**
-→ [VEDI LA VOSTRA CANTINA SU SPEAQI]
+→ [GUARDA L'ESEMPIO]
 
-Non dovete registrarvi e non c'è nulla da acquistare.
-
-Se vi piace quello che vedete, rispondetemi semplicemente "Sì" e vi spiego come funziona.`,
+Se le interessa, nella pagina può lasciarci il numero e la richiamiamo noi. Oppure risponda semplicemente "Sì" a questa email.`,
   },
   {
     sequence: 2,
-    label: 'Promemoria: la demo è ancora lì',
+    label: 'Promemoria gentile',
     condition: 'all',
-    subject: 'La demo di {{azienda}} è ancora online',
+    subject: 'Due minuti per vedere come funziona',
     body: `Buongiorno {{nome}},
 
-sono Massimo Morgante di Speaqi. Le riscrivo solo perché la versione di {{azienda}} che abbiamo preparato è ancora online e mi dispiacerebbe che restasse lì senza che l'abbiate vista.
+sono Massimo Morgante di Speaqi. Le riscrivo solo perché l'esempio che le avevo mandato si guarda in due minuti, da telefono, senza registrarsi.
 
-Sono due minuti: si apre da telefono, non chiede registrazione e non impegna a nulla.
+→ [GUARDA L'ESEMPIO]
 
-→ [APRI LA DEMO DI {{azienda}}]
-
-Se qualcosa nei testi o nei vini non è corretto me lo dica pure: l'abbiamo costruita partendo dal vostro sito, quindi si sistema in poco.`,
+Se vuole capire come funzionerebbe per {{azienda}}, lasci il numero nella pagina: la chiamiamo noi, quando le è più comodo.`,
   },
   {
     sequence: 3,
@@ -75,9 +88,9 @@ Un cliente prende una bottiglia di {{azienda}}, inquadra il QR e trova il vino, 
 
 Non è una traduzione e non è un QR isolato: è il vostro racconto, pronto per chiunque arrivi da qualsiasi Paese, in cantina, in degustazione o dall'altra parte del mondo.
 
-È esattamente quello che trovate nella versione che abbiamo preparato:
+Qui lo vede su una cantina vera:
 
-→ [VEDI LA VOSTRA CANTINA SU SPEAQI]`,
+→ [GUARDA COME FUNZIONA]`,
   },
   {
     sequence: 4,
@@ -90,28 +103,46 @@ sono Massimo Morgante di Speaqi. Le scrivo perché il progetto Wine è ormai mol
 
 Speaqi è stato raccontato anche da **Rai 3, durante Mezzogiorno Italia**: https://www.youtube.com/watch?v=HMb5XQEY4cM
 
-Il punto resta semplice: la cantina racconta una volta il proprio mondo, noi lo rendiamo comprensibile e interrogabile in ogni lingua, senza rifare il sito.
+Se vuole, ci sentiamo dieci minuti e le mostro come sarebbe per {{azienda}}:
 
-Su {{azienda}} lo può vedere applicato davvero:
-
-→ [VEDI LA VOSTRA CANTINA SU SPEAQI]`,
+→ [VOGLIO ESSERE RICHIAMATO]`,
   },
   {
     sequence: 5,
     label: 'Chiusura gentile',
     condition: 'all',
-    subject: 'Chiudo qui, ma la demo resta vostra',
+    subject: 'Chiudo qui, senza disturbarLa oltre',
     body: `Buongiorno {{nome}},
 
 sono Massimo Morgante di Speaqi. Chiudo qui i miei messaggi per non disturbarLa oltre.
 
-La versione di {{azienda}} che abbiamo preparato resta comunque online e può guardarla quando vuole, senza impegno:
+Se più avanti vorrà vedere come funziona per {{azienda}}, l'esempio resta online e da lì può chiederci di richiamarla:
 
-→ [VEDI LA VOSTRA CANTINA SU SPEAQI]
+→ [GUARDA L'ESEMPIO]
 
-Se non è il momento nessun problema: se invece un giorno vorrà riprenderla in mano, le basta rispondere a questa email.`,
+Altrimenti le basta rispondere a questa email quando vuole.`,
   },
 ]
+
+/**
+ * Frasi dei testi della demo personalizzata. Un testo salvato che le contiene
+ * promette «la vostra cantina è pronta»: con la demo generica sarebbe falso,
+ * quindi in modalita' `generic` quel passo torna al testo nuovo.
+ */
+const PERSONALIZED_DEMO_PHRASES = [
+  'abbiamo importato',
+  'abbiamo fatto un test sulla vostra cantina',
+  'che abbiamo preparato',
+  'vedi la vostra cantina',
+  'apri la demo di',
+  'la demo di {{azienda}}',
+  'la demo resta vostra',
+]
+
+export function promisesPersonalizedDemo(template: { subject?: string; body?: string }) {
+  const haystack = `${template.subject || ''}\n${template.body || ''}`.toLowerCase()
+  return PERSONALIZED_DEMO_PHRASES.some((phrase) => haystack.includes(phrase))
+}
 
 export const DEFAULT_WINE_PROJECT_AUTOMATION_SETTINGS: WineProjectAutomationSettings = {
   enabled: true,
@@ -127,6 +158,8 @@ export const DEFAULT_WINE_PROJECT_AUTOMATION_SETTINGS: WineProjectAutomationSett
   fourth_followup_days: 16,
   fifth_followup_days: 28,
   sequence_templates: DEFAULT_WINE_PROJECT_SEQUENCE_TEMPLATES,
+  demo_mode: 'generic',
+  lead_responsible: null,
 }
 
 type WineContact = {
@@ -162,10 +195,11 @@ function isMissingTable(error: unknown) {
  * viene garantita qui, su ogni lettura e su ogni salvataggio, qualunque testo
  * ci sia in `wine_project_automation_settings.sequence_templates`.
  */
-function normalizeSequenceTemplates(input: unknown) {
+function normalizeSequenceTemplates(input: unknown, demoMode: WineDemoMode = 'generic') {
   const supplied = Array.isArray(input) ? input : []
   return DEFAULT_WINE_PROJECT_SEQUENCE_TEMPLATES.map((defaultTemplate) => {
-    const candidate = supplied.find((item) => Number((item as { sequence?: unknown })?.sequence) === defaultTemplate.sequence) as Partial<WineProjectSequenceTemplate> | undefined
+    const found = supplied.find((item) => Number((item as { sequence?: unknown })?.sequence) === defaultTemplate.sequence) as Partial<WineProjectSequenceTemplate> | undefined
+    const candidate = demoMode === 'generic' && found && promisesPersonalizedDemo(found) ? undefined : found
     return {
       sequence: defaultTemplate.sequence,
       label: text(candidate?.label, 100) || defaultTemplate.label,
@@ -187,6 +221,7 @@ export function normalizeWineProjectAutomationSettings(input: Partial<WineProjec
   const fifthCandidate = integer(input.fifth_followup_days, DEFAULT_WINE_PROJECT_AUTOMATION_SETTINGS.fifth_followup_days, 5, 90)
   const fifth = Math.max(fourth + 1, fifthCandidate)
   if (fifth > 90) throw new Error('Il quinto messaggio deve essere entro 90 giorni.')
+  const demoMode: WineDemoMode = input.demo_mode === 'speaqi' ? 'speaqi' : 'generic'
 
   return {
     enabled: input.enabled !== false,
@@ -201,22 +236,56 @@ export function normalizeWineProjectAutomationSettings(input: Partial<WineProjec
     third_followup_days: third,
     fourth_followup_days: fourth,
     fifth_followup_days: fifth,
-    sequence_templates: normalizeSequenceTemplates(input.sequence_templates),
+    sequence_templates: normalizeSequenceTemplates(input.sequence_templates, demoMode),
+    demo_mode: demoMode,
+    lead_responsible: text(input.lead_responsible, 160) || null,
   } satisfies WineProjectAutomationSettings
 }
 
+const SETTINGS_COLUMNS = 'enabled, campaign_name, acumbamail_list_id, acumbamail_campaign_id, daily_send_cap, daily_enrollment_cap, campaign_send_enabled, first_followup_days, second_followup_days, third_followup_days, fourth_followup_days, fifth_followup_days, sequence_templates'
+
+/** Le due colonne della migration 20261210100000: prima che sia applicata si legge e si scrive senza. */
+function missingGenericDemoColumns(error: unknown) {
+  const message = String((error as { message?: unknown })?.message || '').toLowerCase()
+  return message.includes('demo_mode') || message.includes('lead_responsible')
+}
+
 export async function loadWineProjectAutomationSettings(supabase: any, userId: string) {
-  const { data, error } = await supabase
+  let { data, error } = await supabase
     .from('wine_project_automation_settings')
-    .select('enabled, campaign_name, acumbamail_list_id, acumbamail_campaign_id, daily_send_cap, daily_enrollment_cap, campaign_send_enabled, first_followup_days, second_followup_days, third_followup_days, fourth_followup_days, fifth_followup_days, sequence_templates')
+    .select(`${SETTINGS_COLUMNS}, demo_mode, lead_responsible`)
     .eq('user_id', userId)
     .maybeSingle()
+
+  if (error && missingGenericDemoColumns(error)) {
+    ;({ data, error } = await supabase
+      .from('wine_project_automation_settings')
+      .select(SETTINGS_COLUMNS)
+      .eq('user_id', userId)
+      .maybeSingle())
+  }
 
   if (error) {
     if (isMissingTable(error)) return DEFAULT_WINE_PROJECT_AUTOMATION_SETTINGS
     throw error
   }
   return normalizeWineProjectAutomationSettings(data || DEFAULT_WINE_PROJECT_AUTOMATION_SETTINGS)
+}
+
+/** Salva le impostazioni; senza la migration della demo generica salva il resto e lo dice. */
+export async function saveWineProjectAutomationSettings(supabase: any, userId: string, settings: WineProjectAutomationSettings) {
+  const { error } = await supabase
+    .from('wine_project_automation_settings')
+    .upsert({ user_id: userId, ...settings }, { onConflict: 'user_id' })
+  if (!error) return { migrated: true }
+  if (!missingGenericDemoColumns(error)) throw error
+
+  const { demo_mode: _mode, lead_responsible: _responsible, ...rest } = settings
+  const retry = await supabase
+    .from('wine_project_automation_settings')
+    .upsert({ user_id: userId, ...rest }, { onConflict: 'user_id' })
+  if (retry.error) throw retry.error
+  return { migrated: false }
 }
 
 /** Ora fissa di partenza: la sequenza esce sempre alle 10:00 italiane. */
