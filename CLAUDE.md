@@ -75,6 +75,15 @@ Il giro automatico per chiudere accordi con i partner di Tourism Intelligence: l
 - **Avviso su Telegram** quando il giro delle 8:10 (`/api/automation/agents/distribution/run`) trova l'agente spento o finisce `skipped_budget`: prima la corsa risultava riuscita e nessuno lo vedeva. Un avviso che non parte non ferma il giro.
 - Test: `tests/distribution-stats.unit.test.ts`.
 
+## LeadOcean — ricerca a parole, CSV e import in Tourism Intelligence (10/12/2026)
+
+`/leadocean` (solo titolare, `src/app/(app)/leadocean/page.tsx`, API `POST /api/leadocean`) non era più solo un esploratore da 25 righe:
+
+- **«Descrivi cosa cerchi»** (`action: 'plan'`): una frase («pub e birrerie in Irlanda») va al modello (`LEADOCEAN_PLAN_MODEL`, default `openai/gpt-5-mini` su OpenRouter, `OPENROUTER_API_KEY`, ~0,3 centesimi), che propone tipo (aziende/persone), settori fra i 534 di LeadOcean, parole chiave in più lingue, paesi di **sede**, città e ruoli. `acceptPlan` (`src/lib/leadocean-plan.ts`, puro) tiene solo settori dell'elenco e codici ISO; la pagina conta subito (gratis) e mostra i filtri come chip da togliere. Settori e parole chiave valgono in AND, paesi e settori in OR fra loro.
+- **Esporta CSV** (`action: 'export'`): aziende pagina per pagina sul server (100 a pagina, massimo 2.000, CSV con `;` e BOM, `toCsv` neutralizza le formule); persone con l'esportazione asincrona di LeadOcean (`POST /v1/exports`, `preset: search`, `reveal: email`, massimo 10.000; `action: 'export_status'` legge lo stato e il link firmato valido 24 ore). Ogni riga costa un'unità; la pagina chiede conferma col costo.
+- **Aggiungi a Tourism Intelligence** (`action: 'import'`, aziende selezionate, massimo 200): `toTourismRecord` (`src/lib/leadocean-import.ts`) usa lo stesso classificatore di `scripts/tourism/leadocean.py` (import del 27/11): ente `UNVERIFIED` con sede, dominio, settori e una prova della fonte; senza sito, paese o attività turistica riconosciuta si salta col motivo; un dominio già nel catalogo non si duplica; poi `tourism_import` col client dell'utente. Nessuna email parte: la casella d'ufficio la cerca l'Agente Distribuzione. Cambiando una regola del classificatore, allineare lo script.
+- Test: `tests/leadocean-import.unit.test.ts`.
+
 ## Backup — paginazione per chiave (10/12/2026)
 
 `fetchAllRows` (`src/lib/server/backup.ts`) pagina per `id` (o per la chiave primaria delle tabelle senza `id` in `KEYSET_TABLES_WITHOUT_ID`) invece che con OFFSET: le ultime pagine dei 60 mila contatti superavano lo statement timeout (57014) e il backup falliva ogni notte con «tabella contacts non salvata ([object Object])». Errori transitori riprovati due volte; `backupErrorText` legge anche un PostgrestError.
