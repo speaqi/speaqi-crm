@@ -5,6 +5,8 @@ import {
   DEFAULT_WINE_PROJECT_AUTOMATION_SETTINGS,
   loadWineProjectAutomationSettings,
   normalizeWineProjectAutomationSettings,
+  saveWineProjectAutomationSettings,
+  type WineProjectAutomationSettings,
 } from '@/lib/server/wine-project-automation'
 
 function missingTable(error: unknown) {
@@ -152,12 +154,12 @@ export async function PUT(request: NextRequest) {
 
   try {
     const body = await request.json()
-    const settings = normalizeWineProjectAutomationSettings(body || {})
-    const { error } = await auth.supabase
-      .from('wine_project_automation_settings')
-      .upsert({ user_id: auth.workspaceUserId, ...settings }, { onConflict: 'user_id' })
-    if (error) throw error
-    return Response.json({ ok: true, settings })
+    // Si parte dalle impostazioni salvate: una pagina che non manda ancora
+    // demo_mode o lead_responsible non deve azzerarli.
+    const current = await loadWineProjectAutomationSettings(auth.supabase, auth.workspaceUserId)
+    const settings = normalizeWineProjectAutomationSettings({ ...current, ...(body || {}) })
+    const saved = await saveWineProjectAutomationSettings(auth.supabase, auth.workspaceUserId, settings)
+    return Response.json({ ok: true, settings, migrated: saved.migrated })
   } catch (error) {
     return Response.json({ error: errorMessage(error, 'Impossibile salvare Wine Project') }, { status: 500 })
   }
@@ -189,18 +191,24 @@ export async function PATCH(request: NextRequest) {
     const current = await loadWineProjectAutomationSettings(auth.supabase, auth.workspaceUserId)
 
     const toggles = TOGGLE_FIELDS.filter((field) => typeof body?.[field] === 'boolean')
+    const leadPatch: Partial<WineProjectAutomationSettings> = {}
+    if (body?.demo_mode === 'generic' || body?.demo_mode === 'speaqi') leadPatch.demo_mode = body.demo_mode
+    if (body?.lead_responsible === null || typeof body?.lead_responsible === 'string') {
+      leadPatch.lead_responsible = body.lead_responsible
+    }
     if (body?.sequence === undefined || body?.sequence === null) {
-      if (toggles.length === 0) {
+      if (toggles.length === 0 && Object.keys(leadPatch).length === 0) {
         return Response.json({ error: 'Niente da salvare: manca la sequenza o un interruttore' }, { status: 400 })
       }
       const settings = normalizeWineProjectAutomationSettings({
         ...current,
         ...Object.fromEntries(toggles.map((field) => [field, body[field] as boolean])),
+        ...leadPatch,
       })
-      const { error } = await auth.supabase
-        .from('wine_project_automation_settings')
-        .upsert({ user_id: auth.workspaceUserId, ...settings }, { onConflict: 'user_id' })
-      if (error) throw error
+      const saved = await saveWineProjectAutomationSettings(auth.supabase, auth.workspaceUserId, settings)
+      if (!saved.migrated && Object.keys(leadPatch).length) {
+        return Response.json({ error: 'Manca la migration 20261210100000_wine_generic_demo: demo e collaboratore non si possono salvare.' }, { status: 503 })
+      }
       return Response.json({ ok: true, settings })
     }
 
@@ -227,10 +235,7 @@ export async function PATCH(request: NextRequest) {
       ),
     })
 
-    const { error } = await auth.supabase
-      .from('wine_project_automation_settings')
-      .upsert({ user_id: auth.workspaceUserId, ...settings }, { onConflict: 'user_id' })
-    if (error) throw error
+    await saveWineProjectAutomationSettings(auth.supabase, auth.workspaceUserId, settings)
 
     return Response.json({
       ok: true,

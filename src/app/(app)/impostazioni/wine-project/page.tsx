@@ -19,6 +19,8 @@ type WineProjectSettings = {
   fourth_followup_days: number
   fifth_followup_days: number
   sequence_templates: WineProjectSequenceTemplate[]
+  demo_mode?: 'generic' | 'speaqi'
+  lead_responsible?: string | null
 }
 
 type WineProjectSequenceTemplate = {
@@ -170,7 +172,8 @@ const STAT_TILES: { key: keyof WineProjectStats; label: string; engagement?: Win
 ]
 
 export default function WineProjectSettingsPage() {
-  const { isAdmin, showToast } = useCRMContext()
+  const { isAdmin, showToast, teamMembers } = useCRMContext()
+  const [savingLead, setSavingLead] = useState(false)
   const [settings, setSettings] = useState<WineProjectSettings>(EMPTY_SETTINGS)
   const [stats, setStats] = useState<WineProjectStats>(EMPTY_STATS)
   const [recentSends, setRecentSends] = useState<WineProjectSend[]>([])
@@ -260,6 +263,34 @@ export default function WineProjectSettingsPage() {
       setError(saveError instanceof Error ? saveError.message : 'Interruttore non salvato')
     } finally {
       setSavingToggle(null)
+    }
+  }
+
+  /** Demo e collaboratore si salvano subito, come gli interruttori. */
+  async function saveLeadSettings(patch: { demo_mode?: 'generic' | 'speaqi'; lead_responsible?: string | null }) {
+    const previous = { demo_mode: settings.demo_mode, lead_responsible: settings.lead_responsible }
+    setSettings((current) => ({ ...current, ...patch }))
+    setSavingLead(true)
+    setError('')
+    try {
+      const result = await apiFetch<{ settings: WineProjectSettings }>('/api/wine-project/automation', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(patch),
+      })
+      setSettings((current) => ({
+        ...current,
+        demo_mode: result.settings.demo_mode,
+        lead_responsible: result.settings.lead_responsible,
+        // In demo generica i testi che promettevano «la vostra cantina e' pronta» tornano ai nuovi.
+        sequence_templates: result.settings.sequence_templates,
+      }))
+      showToast('Salvato')
+    } catch (saveError) {
+      setSettings((current) => ({ ...current, ...previous }))
+      setError(saveError instanceof Error ? saveError.message : 'Impostazione non salvata')
+    } finally {
+      setSavingLead(false)
     }
   }
 
@@ -389,6 +420,45 @@ export default function WineProjectSettingsPage() {
             </label>
             <p className="wine-project-pause-note wine-project-danger-note">Interruttore separato dalla pausa qui sopra: governa solo se il passo di invio può davvero spedire via Acumbamail. Si salva da solo appena lo tocchi, senza passare dal pulsante in fondo: da qui, non serve più Railway.</p>
           </div>
+        </div>
+      </section>
+
+      <section className="wine-project-settings-card">
+        <p className="wine-project-eyebrow">DOVE PORTA L’EMAIL E CHI RICHIAMA</p>
+        <div className="wine-project-control-row">
+          <label htmlFor="wine-project-demo-mode"><strong>Pulsante delle email</strong></label>
+          <select
+            id="wine-project-demo-mode"
+            value={settings.demo_mode || 'generic'}
+            disabled={savingLead}
+            onChange={(event) => void saveLeadSettings({ demo_mode: event.target.value as 'generic' | 'speaqi' })}
+          >
+            <option value="generic">Demo generica: esempio San Salvatore 1988 + «Richiamatemi» (consigliata)</option>
+            <option value="speaqi">Demo personalizzata su speaqi.com (legge il sito della cantina)</option>
+          </select>
+          <p className="wine-project-pause-note">
+            Con la demo generica la cantina vede una cantina vera che usa Speaqi e lascia il numero. La richiesta entra
+            subito in pipeline come Interested, la sequenza si ferma, nasce la chiamata e arriva l’avviso su Telegram.
+            I testi che promettevano «la vostra cantina è già pronta» tornano ai testi nuovi.
+          </p>
+        </div>
+        <div className="wine-project-control-row">
+          <label htmlFor="wine-project-lead-responsible"><strong>Chi richiama le cantine interessate</strong></label>
+          <select
+            id="wine-project-lead-responsible"
+            value={settings.lead_responsible || ''}
+            disabled={savingLead}
+            onChange={(event) => void saveLeadSettings({ lead_responsible: event.target.value || null })}
+          >
+            <option value="">— Nessuno (restano a te) —</option>
+            {(teamMembers || []).map((member: { id: string; name: string }) => (
+              <option key={member.id} value={member.name}>{member.name}</option>
+            ))}
+          </select>
+          <p className="wine-project-pause-note">
+            La cantina viene assegnata a questa persona (responsabile del contatto): la vede nei suoi contatti e nelle
+            chiamate di oggi in Follow-up.
+          </p>
         </div>
       </section>
 

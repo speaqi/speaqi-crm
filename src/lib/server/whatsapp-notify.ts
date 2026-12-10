@@ -88,7 +88,7 @@ const EVENT_LABELS: Record<WhatsappEventType, string> = {
   email_click: 'click',
   email_reply: 'risposte',
   email_unsubscribe: 'disiscrizioni',
-  wine_demo_ready: 'demo Wine pronte',
+  wine_demo_ready: 'cantine da chiamare',
 }
 
 const EVENT_ICONS: Record<WhatsappEventType, string> = {
@@ -103,7 +103,7 @@ const EVENT_ICONS: Record<WhatsappEventType, string> = {
 /** Titolo del messaggio immediato: dice subito di cosa si tratta. */
 const IMMEDIATE_TITLES: Partial<Record<WhatsappEventType, string>> = {
   email_reply: 'Risposta email',
-  wine_demo_ready: 'Wine Project pronto',
+  wine_demo_ready: 'Cantina da chiamare',
 }
 
 const MAX_NAMES_PER_LINE = 6
