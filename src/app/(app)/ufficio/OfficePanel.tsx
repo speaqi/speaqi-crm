@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { DistributionStats } from './DistributionStats'
 import { useCallback, useEffect, useState } from 'react'
 import { apiFetch } from '@/lib/api'
 import { formatEuroPlain } from '@/lib/command-center'
@@ -136,6 +137,7 @@ export function OfficePanel({ data, reload, tab, setTab, department, setDepartme
           <p className={styles.last}>{state.label}{state.current?.reason ? ` — ${state.current.reason}` : ''}</p>
           <p className={styles.last}>{agent.last_run ? <>{OFFICE_RUN_LABELS[agent.last_run.status]} · {date(agent.last_run.started_at)} — {agent.last_run.summary}</> : 'Non ha ancora lavorato.'}</p>
           {agent.last_run?.error && <p className={styles.error}>{agent.last_run.error}</p>}
+          {agent.id === 'distribution' && <DistributionStats refreshSignal={data} />}
           <div className={styles.actions}>
             <button className="btn btn-primary btn-sm" onClick={() => selectAgent(agent.id)}>Attività e storico</button>
             {agent.id !== 'office_researcher' && <button className="btn btn-ghost btn-sm" disabled={!!busy || !agent.enabled} onClick={() => { void run(agent) }}>{busy === agent.id ? 'Lavoro…' : 'Fai girare adesso'}</button>}

@@ -60,6 +60,25 @@ Il giro automatico per chiudere accordi con i partner di Tourism Intelligence: l
 - Prova sul catalogo vero (27/11/2026, 4.429 aziende italiane): 792 vendono all'estero, 76 pronte da scrivere, 699 con la sola pagina contatti da leggere.
 - **Import LeadOcean del 27/11/2026**: 1.958 aziende italiane nuove in Tourism Intelligence (521 agenzie, 240 tour operator, 125 DMC, 1.057 escursioni ed esperienze), `UNVERIFIED`, senza email (LeadOcean dà solo quelle delle persone): la casella d'ufficio la cerca l'agente sul sito.
 
+## Wine Project — demo generica e richiamata (10/12/2026)
+
+- **Il pulsante delle email porta nel CRM** (`wine_project_automation_settings.demo_mode = 'generic'`, predefinito): `/api/wine-project/campaign-link` rimanda a `/cantina/<token>` (stesso link firmato per invio), pagina pubblica `noindex` che mostra una cantina vera (`WINE_GENERIC_DEMO_EXAMPLE`, San Salvatore 1988, in iframe) e il modulo «Richiamatemi». Niente lettura del sito della cantina, niente `WINE_PROJECT_DEMO_ACCESS_TOKEN`, niente richiamate da speaqi.com. `demo_mode = 'speaqi'` torna alla demo personalizzata di prima.
+- **Visita** (`recordWineLinkVisit`, `src/lib/server/wine-interest.ts`): attività `landing_clicked` una per invio e contatore dei click. Non lancia mai.
+- **«Richiamatemi»** (`POST /api/wine-project/interest`, pubblico, il token è l'unica credenziale; `recordWineInterest`): contatto in pipeline (`Interested`, mai indietro da Call booked/Quote/Closed/Paid, `wineInterestStatus`), priorità 3, `responsible` = `lead_responsible` (Impostazioni → Wine Project, «Chi richiama»), trattativa allineata, sequenza fermata, chiamata alla prossima ora utile con telefono e fascia oraria, attività `demo_form_submitted` (il filtro «form» la conta), avviso immediato su Telegram (`wine_demo_ready`, ora «Cantina da chiamare»). Ripetere dallo stesso link aggiorna telefono e nota senza un secondo avviso.
+- **Testi**: le cinque email di default non promettono più «la vostra cantina è già pronta». In modalità generica un testo salvato che contiene quelle frasi (`promisesPersonalizedDemo`) torna al testo nuovo; uno scritto a mano resta.
+- Migration **`20261210100000_wine_generic_demo.sql`** (solo aggiunte: `demo_mode`, `lead_responsible`). Il codice legge e salva anche senza (ripiego sulle colonne di prima; salvare demo o collaboratore senza migration risponde 503).
+- Test: `tests/wine-interest.unit.test.ts`. Passi di attivazione: `docs/ATTIVAZIONE-DICEMBRE-2026.md`.
+
+## Agente Distribuzione — numeri e avvisi (10/12/2026)
+
+- **Riquadro in Ufficio → Squadra** (scheda dell'agente `distribution`, `DistributionStats.tsx`, `GET /api/office/distribution`, logica pura `src/lib/office/distribution-stats.ts`): inviate oggi (giorno di Roma) e in 7 giorni, da approvare, approvate in coda, aziende contattate, risposte, in sequenza, non recapitate, ultimi errori d'invio e **cosa blocca** (migration mancanti, pianificatore spento, job mancanti in `AUTOMATION_SCHEDULER_JOBS`, agente spento, `DISTRIBUTION_SEND_ENABLED` non `true`, email in attesa di approvazione). Sola lettura.
+- **Avviso su Telegram** quando il giro delle 8:10 (`/api/automation/agents/distribution/run`) trova l'agente spento o finisce `skipped_budget`: prima la corsa risultava riuscita e nessuno lo vedeva. Un avviso che non parte non ferma il giro.
+- Test: `tests/distribution-stats.unit.test.ts`.
+
+## Backup — paginazione per chiave (10/12/2026)
+
+`fetchAllRows` (`src/lib/server/backup.ts`) pagina per `id` (o per la chiave primaria delle tabelle senza `id` in `KEYSET_TABLES_WITHOUT_ID`) invece che con OFFSET: le ultime pagine dei 60 mila contatti superavano lo statement timeout (57014) e il backup falliva ogni notte con «tabella contacts non salvata ([object Object])». Errori transitori riprovati due volte; `backupErrorText` legge anche un PostgrestError.
+
 ## Ufficio — sala di controllo delle città (12/11/2026)
 
 - **La vista di partenza di `/ufficio` è «Città»**, non più il 3D (`ProductionBoard`, `src/components/office/`): una riga per città di StudioMap, otto fasi (Luoghi, Testi, Temi, Presentazione, Itinerari, Controlli, Su Speaqi, Online) e la prima cosa che manca. In testa: città, online, online con arretrati, in produzione, luoghi, stima per scrivere temi e presentazioni mancanti, credito OpenRouter di StudioMap. La riga si apre: stato di ogni fase, «Apri in StudioMap ↗» sulla sezione giusta (`/?map=<slug>&view=…`), e «Fallo fare al Direttore» dove il Direttore ha già un ordine (oggi solo Controlli → «Controlla la mappa di X»).
