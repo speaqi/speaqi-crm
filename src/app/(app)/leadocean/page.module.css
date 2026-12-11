@@ -95,3 +95,8 @@
 .facets li strong { font-variant-numeric: tabular-nums; }
 .facets li button { border: 1px solid #dce5e1; background: #fff; border-radius: 6px; padding: 3px 9px; font-size: 11.5px; cursor: pointer; color: #8a3b2b; }
 .facets li button:disabled { opacity: .5; cursor: default; }
+
+.emailBox { margin-top: 16px; padding-top: 14px; border-top: 1px dashed #dce5e1; }
+.emailBox h3 { margin: 0 0 4px; font-size: 13px; color: #263c36; }
+.emailBox p { margin: 0 0 10px; font-size: 12px; color: #6b7f79; }
+.progress { width: 100%; height: 8px; margin-top: 6px; accent-color: #4f6ef7; }

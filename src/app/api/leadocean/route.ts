@@ -4,6 +4,8 @@ import industries from '@/lib/leadocean-industries.json'
 import { LEADOCEAN_CATEGORIES, categorySearchFilters } from '@/lib/leadocean-categories'
 import { COMPANY_CSV_HEADER, cleanDomain, companyCsvRow, toCsv, toTourismRecord, type LeadOceanCompany, type SkipReason } from '@/lib/leadocean-import'
 import { MAX_KEYWORDS, PLAN_SCHEMA, acceptPlan, planPrompt } from '@/lib/leadocean-plan'
+import { SITE_BATCH, contactsFromExportCsv, peopleFiltersFromCompanies } from '@/lib/leadocean-emails'
+import { findSiteEmails } from '@/lib/server/site-email'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 300
@@ -175,26 +177,34 @@ async function plan(body: Body) {
   return Response.json({ plan: accepted })
 }
 
-/** CSV delle aziende: pagine da 100 finché si arriva al numero chiesto o finiscono. */
-async function exportCompanies(key: string, filters: Record<string, unknown>, limit: number) {
+/** Aziende pagina per pagina (100 a pagina) finché si arriva al numero chiesto o finiscono. */
+async function collectCompanies(key: string, filters: Record<string, unknown>, limit: number): Promise<{ rows: LeadOceanCompany[] } | { error: Response }> {
   const rows: LeadOceanCompany[] = []
   let cursor = ''
   while (rows.length < limit) {
     const page = Math.min(100, limit - rows.length)
     const result = await leadocean(key, '/v1/companies/search', { body: { ...filters, limit: page, slim: true, ...(cursor ? { cursor } : {}) } })
     if ('error' in result) {
-      if (!rows.length) return result.error
+      if (!rows.length) return { error: result.error as Response }
       break // si consegna quello che è arrivato: le righe lette sono già pagate
     }
     const json = result.json
     const meta = json.meta ?? json.data?.meta ?? {}
     const unsupported = unsupportedError(meta, json.data)
-    if (unsupported) return unsupported
+    if (unsupported) return { error: unsupported }
     const items = rowsOf(json).map(companyRow)
     rows.push(...items)
     cursor = meta.nextCursor || ''
     if (!cursor || !items.length) break
   }
+  return { rows }
+}
+
+/** CSV delle aziende, senza email: LeadOcean non ne ha per le aziende. */
+async function exportCompanies(key: string, filters: Record<string, unknown>, limit: number) {
+  const collected = await collectCompanies(key, filters, limit)
+  if ('error' in collected) return collected.error
+  const rows = collected.rows
   const csv = toCsv(COMPANY_CSV_HEADER, rows.map(companyCsvRow))
   return new Response(csv, {
     headers: {
@@ -268,11 +278,62 @@ export async function POST(request: NextRequest) {
     return importCompanies(auth.supabase, auth.user.id, body)
   }
 
-  if (!['companies', 'people'].includes(String(body.kind)) || !['count', 'search', 'export'].includes(action)) return fail('Tipo di ricerca non valido.')
+  // Email delle aziende, passo 3: la casella d'ufficio letta sul sito, pochi siti per richiesta.
+  if (action === 'site_emails') {
+    const domains = [...new Set((Array.isArray(body.domains) ? body.domains : []).map((d) => cleanDomain(d)).filter((d): d is string => !!d))].slice(0, SITE_BATCH)
+    if (!domains.length) return fail('Nessun sito da leggere.')
+    return Response.json({ emails: await findSiteEmails(domains) }, { headers: { 'Cache-Control': 'no-store' } })
+  }
+
+  // Email delle aziende, passo 2: il file dell'esportazione delle persone, letto qui, una per dominio.
+  if (action === 'contacts_rows') {
+    const id = str(body.id, 80)
+    if (!/^[A-Za-z0-9_-]{4,80}$/.test(id)) return fail('Esportazione non valida.')
+    let upstream: Response
+    try {
+      upstream = await fetch(`${API}/v1/exports/${encodeURIComponent(id)}/download`, { headers: { 'x-api-key': key }, cache: 'no-store', signal: AbortSignal.timeout(60000) })
+    } catch { return fail('LeadOcean non è raggiungibile. Riprova tra poco.', 502) }
+    if (!upstream.ok) return fail(upstream.status === 404 || upstream.status === 409 ? 'Il file di LeadOcean non è ancora pronto.' : 'Non riesco a leggere il file di LeadOcean.', upstream.status === 409 ? 409 : 502)
+    const contacts = contactsFromExportCsv(await upstream.text())
+    return Response.json({ contacts: Object.fromEntries(contacts) }, { headers: { 'Cache-Control': 'no-store' } })
+  }
+
+  if (!['companies', 'people'].includes(String(body.kind)) || !['count', 'search', 'export', 'export_rows', 'contacts_start'].includes(action)) return fail('Tipo di ricerca non valido.')
   const kind = body.kind === 'people' ? 'people' : 'companies'
   let filters: Record<string, unknown>
   try { filters = buildFilters(body, kind) } catch (e) { return fail(e instanceof InputError ? e.message : 'Filtri non validi.') }
   if (!Object.keys(filters).length) return fail('Scegli almeno un filtro: settore, parole chiave, paese o categoria.')
+
+  // Email delle aziende, passo 1a: le aziende come righe (le unisce la pagina con le email).
+  if (action === 'export_rows') {
+    if (kind !== 'companies') return fail('Solo per le aziende.')
+    const limit = Math.floor(Number(body.limit))
+    if (!Number.isFinite(limit) || limit < 1 || limit > MAX_COMPANY_EXPORT) return fail(`Indica quante aziende, da 1 a ${MAX_COMPANY_EXPORT.toLocaleString('it-IT')}.`)
+    const collected = await collectCompanies(key, filters, limit)
+    if ('error' in collected) return collected.error
+    return Response.json({ rows: collected.rows }, { headers: { 'Cache-Control': 'no-store' } })
+  }
+
+  // Email delle aziende, passo 1b: una persona con email per azienda, con l'esportazione di LeadOcean.
+  if (action === 'contacts_start') {
+    if (kind !== 'companies') return fail('Solo per le aziende.')
+    const limit = Math.floor(Number(body.limit))
+    if (!Number.isFinite(limit) || limit < 1 || limit > MAX_COMPANY_EXPORT) return fail(`Indica quante aziende, da 1 a ${MAX_COMPANY_EXPORT.toLocaleString('it-IT')}.`)
+    const people = peopleFiltersFromCompanies(filters)
+    const counted = await leadocean(key, '/v1/people/search', { body: { ...people, count: true, limit: 1 } })
+    if ('error' in counted) return counted.error
+    const meta = counted.json.meta ?? counted.json.data?.meta ?? {}
+    const companies = Number(meta.distinctCompanies ?? counted.json.data?.distinctCompanies)
+    const rows = Math.min(limit, Number.isFinite(companies) && companies > 0 ? companies : limit)
+    if (body.dry_run === true) return Response.json({ companies: Number.isFinite(companies) ? companies : null, rows })
+    if (!Number.isFinite(companies) || companies < 1) return Response.json({ id: null, rows: 0 })
+    const result = await leadocean(key, '/v1/exports', {
+      body: { filters: people, limit: rows, preset: 'search', reveal: 'email', name: `CRM email aziende ${new Date().toISOString().slice(0, 16).replace('T', ' ')}` },
+    })
+    if ('error' in result) return result.error
+    const data = result.json.data ?? result.json
+    return Response.json({ id: data.id, rows, status: data.status || 'queued', pollAfter: Number(data.pollAfter) || 5 })
+  }
 
   if (action === 'export') {
     const max = kind === 'companies' ? MAX_COMPANY_EXPORT : MAX_PEOPLE_EXPORT

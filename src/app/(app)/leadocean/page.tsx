@@ -9,6 +9,8 @@ import industries from '@/lib/leadocean-industries.json'
 import { LEADOCEAN_CATEGORY_GROUPS } from '@/lib/leadocean-categories'
 import { SKIP_LABELS, type SkipReason } from '@/lib/leadocean-import'
 import { MAX_KEYWORDS, parseKeywordList } from '@/lib/leadocean-plan'
+import { SITE_BATCH, emailCsv, type CompanyContact, type SiteEmail } from '@/lib/leadocean-emails'
+import { cleanDomain, type LeadOceanCompany } from '@/lib/leadocean-import'
 
 type Kind = 'companies' | 'people'
 type Result = { id?: string; name: string; domain?: string; description?: string; industry?: string; industries?: string[]; city?: string; region?: string; country?: string; employees?: number | null; employeesCode?: string; linkedin?: string; decisionMakers?: number | null; headline?: string; company?: string; title?: string; hasEmail?: boolean; emailStatus?: string }
@@ -18,6 +20,8 @@ type ResponseData = { items?: Result[]; total: number | null; industries?: Facet
 type Extra = { industries: string[]; keywords: string[]; countries: string[]; cities: string[]; titles: string[]; excludeIndustries: string[] }
 type Filters = { query: string; country: string; industry: string; title: string; domain: string; companyCountry: string; categories: string[]; extra: Extra }
 type Plan = Omit<Extra, 'excludeIndustries'> & { kind: Kind; explanation: string }
+/** «Scarica con le email»: aziende, poi una persona per azienda da LeadOcean, poi i siti. */
+type EmailJob = { phase: 'companies' | 'contacts' | 'sites' | 'done' | 'error'; note: string; companies: number; contacts: number; sitesTotal: number; sitesDone: number; sitesFound: number; error?: string }
 type ExportState = { kind: Kind; id?: string; status: string; rows?: number | null; downloadUrl?: string | null; error?: string | null }
 
 const noExtra: Extra = { industries: [], keywords: [], countries: [], cities: [], titles: [], excludeIndustries: [] }
@@ -57,6 +61,8 @@ export default function LeadOceanPage() {
   const [exportLimit, setExportLimit] = useState('500')
   const [exporting, setExporting] = useState<ExportState | null>(null)
   const pollRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const [emailJob, setEmailJob] = useState<EmailJob | null>(null)
+  const emailData = useRef<{ companies: LeadOceanCompany[]; contacts: Map<string, CompanyContact>; sites: Map<string, SiteEmail>; stop: boolean }>({ companies: [], contacts: new Map(), sites: new Map(), stop: false })
 
   useEffect(() => { if (isAdmin) apiFetch<{ configured: boolean; planner?: boolean }>('/api/leadocean').then(x => { setConfigured(x.configured); setPlanner(Boolean(x.planner)) }).catch(e => setError(e.message)) }, [isAdmin])
   useEffect(() => () => { if (pollRef.current) clearTimeout(pollRef.current) }, [])
@@ -177,6 +183,80 @@ export default function LeadOceanPage() {
     } catch (err) { setExporting(null); setError(err instanceof Error ? err.message : 'Esportazione non riuscita.') }
   }
 
+  const post = <T,>(body: Record<string, unknown>) => apiFetch<T>('/api/leadocean', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+  const wait = (seconds: number) => new Promise(resolve => setTimeout(resolve, seconds * 1000))
+
+  function downloadEmailCsv() {
+    const d = emailData.current
+    const blob = new Blob([emailCsv(d.companies, d.contacts, d.sites)], { type: 'text/csv;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url; a.download = `leadocean-aziende-email-${new Date().toISOString().slice(0, 10)}.csv`; a.click()
+    setTimeout(() => URL.revokeObjectURL(url), 10000)
+  }
+
+  /**
+   * Le email delle aziende in tre passi: le aziende (1 unità l'una), una persona con email per
+   * azienda dall'esportazione di LeadOcean (1 unità per persona trovata), poi la casella
+   * d'ufficio letta sul sito delle altre (gratis, qualche secondo a sito, pagina aperta).
+   */
+  async function startEmailExport() {
+    const limit = Math.floor(Number(exportLimit))
+    if (!Number.isFinite(limit) || limit < 1 || limit > 5000) { setError('Indica quante aziende, da 1 a 5.000.'); return }
+    setError('')
+    const base = { ...payload('companies', filters), limit }
+    let withEmail: number | null = null
+    try { withEmail = (await post<{ companies: number | null }>({ ...base, action: 'contacts_start', dry_run: true })).companies }
+    catch (err) { setError(err instanceof Error ? err.message : 'Conteggio non riuscito.'); return }
+    const people = Math.min(limit, withEmail ?? limit)
+    const companiesCount = Math.min(limit, total ?? limit)
+    if (!window.confirm(`Scarico ${format(companiesCount)} aziende (${format(companiesCount)} unità LeadOcean) e l'email di una persona per ${format(people)} aziende (circa ${format(people)} unità).\n\nPoi leggo il sito delle altre per trovare l'email d'ufficio: è gratis ma lento (qualche secondo a sito). Lascia la pagina aperta; puoi fermarti e scaricare quello che c'è in qualunque momento.`)) return
+    const d = emailData.current
+    d.companies = []; d.contacts = new Map(); d.sites = new Map(); d.stop = false
+    const job: EmailJob = { phase: 'companies', note: 'Scarico le aziende…', companies: 0, contacts: 0, sitesTotal: 0, sitesDone: 0, sitesFound: 0 }
+    const show = (patch: Partial<EmailJob>) => { Object.assign(job, patch); setEmailJob({ ...job }) }
+    show({})
+    try {
+      const contactsJob = people > 0 ? post<{ id: string | null; pollAfter?: number }>({ ...base, action: 'contacts_start' }) : Promise.resolve({ id: null, pollAfter: 5 })
+      const { rows } = await post<{ rows: LeadOceanCompany[] }>({ ...base, action: 'export_rows' })
+      d.companies = rows
+      show({ phase: 'contacts', companies: rows.length, note: 'LeadOcean prepara le email delle persone…' })
+      const started = await contactsJob
+      if (started.id) {
+        let after = started.pollAfter || 5
+        for (let i = 0; i < 120 && !d.stop; i++) {
+          await wait(after)
+          const s = await post<{ status: string; rows: number | null; pollAfter: number; error: string | null; downloadUrl: string | null }>({ action: 'export_status', id: started.id })
+          if (['failed', 'cancelled'].includes(s.status) && !s.rows) throw new Error(`LeadOcean non ha completato l'esportazione${s.error ? `: ${s.error}` : ''}.`)
+          if (s.status === 'done' || ['failed', 'cancelled'].includes(s.status)) break
+          show({ note: `LeadOcean prepara le email delle persone (${s.status}${s.rows ? `, ${format(s.rows)} finora` : ''})…` })
+          after = Math.max(3, s.pollAfter || 5)
+        }
+        const { contacts } = await post<{ contacts: Record<string, CompanyContact> }>({ action: 'contacts_rows', id: started.id })
+        d.contacts = new Map(Object.entries(contacts))
+      }
+      const domains = [...new Set(d.companies.map(c => cleanDomain(c.domain || '')).filter((x): x is string => !!x && !d.contacts.has(x)))]
+      show({ phase: 'sites', contacts: d.contacts.size, sitesTotal: domains.length, note: 'Leggo i siti delle aziende rimaste senza email…' })
+      // Due gruppi di siti insieme: il server ne legge fino a quattro per gruppo.
+      let nextBatch = 0
+      const worker = async () => {
+        while (!d.stop && nextBatch < domains.length) {
+          const batch = domains.slice(nextBatch, nextBatch + SITE_BATCH); nextBatch += SITE_BATCH
+          try {
+            const { emails } = await post<{ emails: Record<string, SiteEmail> }>({ action: 'site_emails', domains: batch })
+            for (const [domain, found] of Object.entries(emails)) d.sites.set(domain, found)
+          } catch { for (const domain of batch) d.sites.set(domain, { email: null, error: 'richiesta non riuscita' }) }
+          show({ sitesDone: d.sites.size, sitesFound: [...d.sites.values()].filter(x => x.email).length })
+        }
+      }
+      await Promise.all([worker(), worker()])
+      show({ phase: 'done', note: d.stop ? 'Fermato: scarica quello che c\'è.' : 'Finito.' })
+      downloadEmailCsv()
+    } catch (err) {
+      show({ phase: 'error', error: err instanceof Error ? err.message : 'Esportazione non riuscita.' })
+    }
+  }
+
   function submit(e: FormEvent) { e.preventDefault(); void run('search') }
   const extraGroups = (Object.keys(EXTRA_LABELS) as Array<keyof Extra>).filter(group => filters.extra[group].length)
   const disabled = !!busy || configured !== true
@@ -235,6 +315,25 @@ export default function LeadOceanPage() {
             {exporting.downloadUrl && <a href={exporting.downloadUrl} target="_blank" rel="noreferrer">File pronto: scarica il CSV ↗</a>}
             {['failed', 'cancelled', 'error'].includes(exporting.status) && `Esportazione non riuscita${exporting.error ? `: ${exporting.error}` : ''}.`}
           </p>}
+          {kind === 'companies' && <div className={styles.emailBox}>
+            <h3>Con le email</h3>
+            <p>LeadOcean non ha l’email delle aziende, solo quella delle persone che ci lavorano. Qui prendo una persona con email per azienda da LeadOcean e, per le altre, leggo l’email d’ufficio (info@, prenotazioni@…) sul loro sito. Nel CSV la colonna «fonte_email» dice da dove viene.</p>
+            <div className={styles.askRow}>
+              <button className={styles.primary} type="button" disabled={disabled || (!!emailJob && !['done', 'error'].includes(emailJob.phase))} onClick={() => void startEmailExport()}>Scarica con le email</button>
+              {emailJob && !['done', 'error'].includes(emailJob.phase) && <button className={styles.secondary} type="button" onClick={() => { emailData.current.stop = true }}>Ferma e scarica</button>}
+              {emailJob?.phase === 'done' && <button className={styles.secondary} type="button" onClick={downloadEmailCsv}>Scarica di nuovo</button>}
+            </div>
+            {emailJob && <div className={styles.askHint} role="status">
+              {emailJob.phase === 'error' ? <>Non riuscito: {emailJob.error}</> : <>
+                <div>{emailJob.note}</div>
+                {emailJob.companies > 0 && <div>{format(emailJob.companies)} aziende · {format(emailJob.contacts)} con l’email di una persona (LeadOcean)</div>}
+                {emailJob.sitesTotal > 0 && <>
+                  <div>Siti letti: {format(emailJob.sitesDone)} su {format(emailJob.sitesTotal)} · email d’ufficio trovate: {format(emailJob.sitesFound)}</div>
+                  <progress className={styles.progress} max={emailJob.sitesTotal} value={emailJob.sitesDone} />
+                </>}
+              </>}
+            </div>}
+          </div>}
         </div>
       </form>
       <section className={styles.results} aria-live="polite"><div className={styles.sectionTitle}><div><span>02 / RISULTATI</span><h2>{searched ? kind === 'companies' ? 'Aziende trovate' : 'Persone trovate' : 'Il tuo esploratore'}</h2></div>{total !== null && <div className={styles.total}><strong>{format(total)}</strong><small>risultati corrispondenti</small></div>}</div>
