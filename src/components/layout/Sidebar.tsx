@@ -87,6 +87,12 @@ export function Sidebar({ counts, allowedAreas, isAdmin }: SidebarProps) {
       </div>
 
       <nav className="nav">
+        {visible('/mindmap') && (
+          <Link href="/mindmap" className={`nav-item ${isActive(pathname, '/mindmap') ? 'active' : ''}`}>
+            <span className="icon">🧠</span>
+            Mappa mentale
+          </Link>
+        )}
         {visible('/tourism') && (
           <Link href="/tourism" className={`nav-item ${isActive(pathname, '/tourism') || isActive(pathname, '/navigazione') ? 'active' : ''}`}>
             <span className="icon">◎</span>

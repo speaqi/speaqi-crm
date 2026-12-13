@@ -60,6 +60,14 @@ Il giro automatico per chiudere accordi con i partner di Tourism Intelligence: l
 - Prova sul catalogo vero (27/11/2026, 4.429 aziende italiane): 792 vendono all'estero, 76 pronte da scrivere, 699 con la sola pagina contatti da leggere.
 - **Import LeadOcean del 27/11/2026**: 1.958 aziende italiane nuove in Tourism Intelligence (521 agenzie, 240 tour operator, 125 DMC, 1.057 escursioni ed esperienze), `UNVERIFIED`, senza email (LeadOcean dà solo quelle delle persone): la casella d'ufficio la cerca l'agente sul sito.
 
+## Mappa mentale del titolare (`/mindmap`, 13/12/2026)
+
+- **Dove**: riquadro «🧠 Mappa mentale» in testa a «Il mio lavoro» (`/dashboard`) e voce in cima alla barra laterale, solo titolare (`/mindmap` in `SUPER_ADMIN_PATHS`). `crm.speaqi.com/MindMap` rimanda a `/mindmap` con una pagina (`src/app/MindMap/page.tsx`), non con un redirect di `next.config`: lì le maiuscole non contano e `/mindmap` rimanderebbe a se stesso.
+- **Cosa**: albero dei progetti a due lati attorno a «Le mie attività». Ogni voce ha titolo, stato (da fare / in corso / fatto), scadenza e note; i rami principali hanno un colore e il conto delle voci finali fatte. Clic su una voce = pannello per modificarla, aggiungere sotto-attività, spostarla, eliminarla (con le sotto-voci). A destra «Prossime scadenze» (le scadute in rosso). Rami chiusi/aperti ricordati in `localStorage` (`speaqi.mindmap.collapsed`).
+- **Partenza** (`seedMindmap`, `src/lib/mindmap.ts`, puro e testato): Speaqi (guide delle città, modello di business, creazione società), Assumanoidi (sito, humanoideonline), Two Buttons (siti, social), Fiere (Madrid gennaio, Milano febbraio, Berlino e Napoli marzo: **date indicative**), Luigi Carbone (Social Hub), guidasanremo.it, con scadenze proposte da rivedere.
+- **Dati**: tabella `mind_maps` (migration **`20261213100000_mind_maps.sql`**, solo aggiunte): una riga per proprietario, `nodes` jsonb, `version` per non sovrascrivere una modifica di un'altra scheda (409). `GET|PUT /api/mindmap` (`requireWorkspaceOwner`, service role filtrato per `user_id`); `normalizeMindmap` tiene solo le voci raggiungibili dalla radice (max 400). Salvataggio automatico dopo 0,7 s. Senza migration la pagina si apre con la mappa di partenza e salva nel browser (`speaqi.mindmap.local`). Nel backup.
+- Test: `tests/mindmap.unit.test.ts`.
+
 ## Wine Project — demo generica e richiamata (10/12/2026)
 
 - **Il pulsante delle email porta nel CRM** (`wine_project_automation_settings.demo_mode = 'generic'`, predefinito): `/api/wine-project/campaign-link` rimanda a `/cantina/<token>` (stesso link firmato per invio), pagina pubblica `noindex` che mostra una cantina vera (`WINE_GENERIC_DEMO_EXAMPLE`, San Salvatore 1988, in iframe) e il modulo «Richiamatemi». Niente lettura del sito della cantina, niente `WINE_PROJECT_DEMO_ACCESS_TOKEN`, niente richiamate da speaqi.com. `demo_mode = 'speaqi'` torna alla demo personalizzata di prima.
