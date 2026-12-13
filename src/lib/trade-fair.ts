@@ -49,6 +49,10 @@ export type FairExhibitor = {
   next_followup_at: string | null
   notes: FairNote[]
   contact_id: string | null
+  // Scheda dell'ente in Tourism Intelligence: la stessa azienda in due fiere ha due righe e un solo ente.
+  entity_id?: string | null
+  /** Solo lato pagina, vista «Tutte le fiere»: le fiere in cui l'azienda espone (la riga mostrata e' la migliore). */
+  fairs?: string[]
   created_at: string
   updated_at: string
   // Speaqi Opportunity Score (src/lib/opportunity-score.ts). I criteri portano
@@ -95,6 +99,24 @@ export type ExhibitorInput = {
 function clean(value: unknown, max = 300) {
   const text = String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, max)
   return text || null
+}
+
+/** Vista «Tutte le fiere»: una riga per azienda (per ente, altrimenti per nome), con i tag delle fiere in cui espone. */
+export function groupExhibitorsAcrossFairs(rows: FairExhibitor[]): FairExhibitor[] {
+  const groups = new Map<string, FairExhibitor[]>()
+  for (const row of rows) {
+    const key = row.entity_id ? `e:${row.entity_id}` : `s:${row.slug}`
+    const list = groups.get(key)
+    if (list) list.push(row)
+    else groups.set(key, [row])
+  }
+  const out: FairExhibitor[] = []
+  for (const list of groups.values()) {
+    // La riga mostrata e' quella su cui si e' gia' lavorato (stato diverso da «Da contattare»), poi la piu' alta in classifica.
+    const best = [...list].sort((a, b) => Number(b.status !== 'new') - Number(a.status !== 'new') || (b.ttg_priority_score ?? b.score) - (a.ttg_priority_score ?? a.score))[0]
+    out.push({ ...best, fairs: [...new Set(list.map((row) => row.fair))] })
+  }
+  return out
 }
 
 export function slugifyExhibitor(name: string) {
@@ -466,7 +488,13 @@ export function compareByLocation(a: Pick<FairExhibitor, 'hall' | 'stand' | 'nam
  * directory e scheda Fiere). Aggiungerne una è aggiungere una riga: lo slug è
  * quello di `trade_fair_exhibitors.fair`.
  */
-export const TRADE_FAIRS = [{ slug: 'ttg-2026', label: 'TTG Travel Experience 2026', short: 'TTG 2026' }] as const
+export const TRADE_FAIRS = [
+  { slug: 'ttg-2026', label: 'TTG Travel Experience 2026', short: 'TTG 2026' },
+  { slug: 'bit-2027', label: 'BIT Milano 2027', short: 'BIT 2027' },
+  { slug: 'fitur-2027', label: 'FITUR Madrid 2027', short: 'FITUR 2027' },
+  { slug: 'itb-2027', label: 'ITB Berlino 2027', short: 'ITB 2027' },
+  { slug: 'bmt-2026', label: 'BMT Napoli 2026', short: 'BMT 2026' },
+] as const
 
 export function tradeFairLabel(slug: string): string {
   return TRADE_FAIRS.find((fair) => fair.slug === slug)?.short || slug

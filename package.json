@@ -9,6 +9,8 @@
     "hospitality:import": "node scripts/import_hospitality_contacts.mjs",
     "ttg:fetch": "tsx scripts/fetch_ttg_exhibitors.ts",
     "shipping:import": "tsx scripts/import_shipping_companies.ts",
+    "fairs:fetch": "python3 -I scripts/fairs/fetch_fairs.py",
+    "fairs:import": "tsx scripts/fairs/import_fairs.ts",
     "dev": "next dev",
     "build": "next build",
     "postbuild": "node scripts/prepare-standalone.cjs",

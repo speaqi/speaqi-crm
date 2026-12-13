@@ -25,23 +25,29 @@ function fairOf(value: unknown) {
   return FAIR_RE.test(fair) ? fair : null
 }
 
+/** `all` = le righe di tutte le fiere (vista «Tutte le fiere»). */
+function fairOrAll(value: unknown) {
+  return String(value || '').trim().toLowerCase() === 'all' ? 'all' : fairOf(value)
+}
+
 export async function GET(request: NextRequest) {
   const auth = await requireRouteUser(request)
   if ('error' in auth) return auth.error
   if (!auth.isAdmin) return Response.json({ error: 'Le fiere sono di Tourism Intelligence: solo il titolare' }, { status: 403 })
 
-  const fair = fairOf(request.nextUrl.searchParams.get('fair'))
+  const fair = fairOrAll(request.nextUrl.searchParams.get('fair'))
   if (!fair) return Response.json({ error: 'Fiera non valida' }, { status: 400 })
 
   try {
     // PostgREST tronca a 1000 righe: una fiera ne ha di piu', si pagina.
     const rows: unknown[] = []
     for (let from = 0; ; from += 1000) {
-      const { data, error } = await auth.supabase
+      let query = auth.supabase
         .from('trade_fair_exhibitors')
         .select('*')
         .eq('user_id', auth.workspaceUserId)
-        .eq('fair', fair)
+      if (fair !== 'all') query = query.eq('fair', fair)
+      const { data, error } = await query
         .order('id', { ascending: true })
         .range(from, from + 999)
       if (error) throw error

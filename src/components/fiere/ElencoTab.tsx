@@ -8,7 +8,7 @@ import {
 } from '@/lib/trade-fair'
 import type { OutreachState } from '@/lib/trade-fair-outreach'
 import ExhibitorDetail from './ExhibitorDetail'
-import { formatDay, STATUS_COLORS, TYPE_SHORT } from './shared'
+import { fairShort, formatDay, STATUS_COLORS, TYPE_SHORT } from './shared'
 
 const PAGE_SIZE = 50
 
@@ -150,7 +150,12 @@ export default function ElencoTab({ rows, now, showToast, onRowChange, completeL
                     {row.lead_class || Math.round(row.ttg_priority_score ?? row.score)}
                   </span>
                   <span>
-                    <div className="fx-name">{row.name}</div>
+                    <div className="fx-name">
+                      {row.name}
+                      {row.fairs?.length ? row.fairs.map((slug) => (
+                        <span key={slug} title="Fiera in cui espone" style={{ marginLeft: 6, padding: '1px 7px', borderRadius: 999, fontSize: 11, fontWeight: 600, background: '#eef2ff', color: '#3730a3', whiteSpace: 'nowrap' }}>{fairShort(slug)}</span>
+                      )) : null}
+                    </div>
                     <div className="fx-meta">
                       {row.organization_type ? <span>{TYPE_SHORT[row.organization_type]}</span> : null}
                       {row.country ? <span>· {row.country}</span> : null}

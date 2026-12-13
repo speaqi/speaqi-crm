@@ -8,7 +8,7 @@ import DestinazioniTab from '@/components/fiere/DestinazioniTab'
 import MailingTab from '@/components/fiere/MailingTab'
 import PianoTab from '@/components/fiere/PianoTab'
 import { downloadCsv, FAIR, FAIR_LABEL, TYPE_SHORT } from '@/components/fiere/shared'
-import { effectivePriority, FairExhibitor, foreignDestinations, italianDestinations, tourOperators, PRIORITY_LABELS, STATUS_LABELS, summarize, TTG_FLOOR_MAP, TTG_HOW_TO_GET_THERE } from '@/lib/trade-fair'
+import { effectivePriority, FairExhibitor, foreignDestinations, groupExhibitorsAcrossFairs, italianDestinations, tourOperators, PRIORITY_LABELS, STATUS_LABELS, summarize, TRADE_FAIRS, TTG_FLOOR_MAP, TTG_HOW_TO_GET_THERE } from '@/lib/trade-fair'
 import type { OutreachState } from '@/lib/trade-fair-outreach'
 
 type Tab = 'elenco' | 'italiane' | 'estere' | 'operatori' | 'piano' | 'mailing'
@@ -24,7 +24,8 @@ const TABS: { id: Tab; label: string; hint: string }[] = [
 
 export default function FairsWorkspace() {
   const { showToast } = useCRMContext()
-  const [rows, setRows] = useState<FairExhibitor[] | null>(null)
+  const [allRows, setRows] = useState<FairExhibitor[] | null>(null)
+  const [fair, setFair] = useState<string>('all')
   const [loadError, setLoadError] = useState('')
   const [tab, setTab] = useState<Tab>('elenco')
   const [now, setNow] = useState(() => new Date())
@@ -34,14 +35,15 @@ export default function FairsWorkspace() {
 
   const load = useCallback(async () => {
     try {
-      const response = await apiFetch<{ exhibitors: FairExhibitor[] }>(`/api/trade-fair-exhibitors?fair=${FAIR}`)
+      const response = await apiFetch<{ exhibitors: FairExhibitor[] }>('/api/trade-fair-exhibitors?fair=all')
       setRows(response.exhibitors)
       setLoadError('')
       setNow(new Date())
-      // Righe mai valutate (import o algoritmo nuovo): si calcola il punteggio una volta e si ricarica.
-      if (response.exhibitors.some((row) => !row.last_scored_at)) {
-        apiFetch('/api/trade-fair-exhibitors/rescore', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fair: FAIR }) })
-          .then(() => apiFetch<{ exhibitors: FairExhibitor[] }>(`/api/trade-fair-exhibitors?fair=${FAIR}`))
+      // Righe mai valutate (import o algoritmo nuovo): si calcola il punteggio una volta per fiera e si ricarica.
+      const unscored = Array.from(new Set(response.exhibitors.filter((row) => !row.last_scored_at).map((row) => row.fair)))
+      if (unscored.length) {
+        Promise.all(unscored.map((slug) => apiFetch('/api/trade-fair-exhibitors/rescore', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fair: slug }) })))
+          .then(() => apiFetch<{ exhibitors: FairExhibitor[] }>('/api/trade-fair-exhibitors?fair=all'))
           .then((fresh) => setRows(fresh.exhibitors))
           .catch(() => undefined)
       }
@@ -58,18 +60,32 @@ export default function FairsWorkspace() {
     setRows((current) => (current || []).map((row) => (row.id === next.id ? next : row)))
   }, [])
 
+  // «Tutte le fiere»: una riga per azienda con i tag delle fiere; con una fiera scelta, le sue righe.
+  const rows = useMemo(() => {
+    if (!allRows) return null
+    return fair === 'all' ? groupExhibitorsAcrossFairs(allRows) : allRows.filter((row) => row.fair === fair)
+  }, [allRows, fair])
+  const fairCounts = useMemo(() => {
+    const counts: Record<string, number> = {}
+    for (const row of allRows || []) counts[row.fair] = (counts[row.fair] || 0) + 1
+    return counts
+  }, [allRows])
+  // Piano di visita e mailing «sarò in fiera» parlano del TTG: restano su quella fiera.
+  const ttgRows = useMemo(() => (allRows || []).filter((row) => row.fair === FAIR), [allRows])
+  const fairMeta = TRADE_FAIRS.find((entry) => entry.slug === fair)
   const summary = useMemo(() => summarize(rows || [], now), [rows, now])
   const destinations = useMemo(() => foreignDestinations(rows || []), [rows])
   const italian = useMemo(() => italianDestinations(rows || []), [rows])
   const operators = useMemo(() => tourOperators(rows || []), [rows])
-  const mailCount = useMemo(() => (rows || []).filter((r) => ((r.outreach || {}) as OutreachState).selected && !((r.outreach || {}) as OutreachState).sent_at).length, [rows])
+  const mailCount = useMemo(() => ttgRows.filter((r) => ((r.outreach || {}) as OutreachState).selected && !((r.outreach || {}) as OutreachState).sent_at).length, [rows])
 
   async function runImport() {
+    if (fair === 'all') return showToast('Scegli prima la fiera a cui appartiene l\'elenco')
     if (!importText.trim()) return showToast("Incolla prima l'elenco")
     setImporting(true)
     try {
       const result = await apiFetch<{ created: number; updated: number; skipped: number }>('/api/trade-fair-exhibitors', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fair: FAIR, text: importText }),
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fair, text: importText }),
       })
       showToast(`Importati: ${result.created} nuovi, ${result.updated} aggiornati, ${result.skipped} scartati`)
       setImportText('')
@@ -83,10 +99,10 @@ export default function FairsWorkspace() {
   }
 
   function exportAll() {
-    downloadCsv(`espositori-${FAIR}.csv`,
-      ['Priorità', 'Classe', 'Punteggio TTG', 'Azione consigliata', 'Espositore', 'Tipologia', 'Stato', 'Paese', 'Padiglione', 'Stand', 'Email', 'Telefono', 'Sito', 'Primo contatto', 'Prossimo richiamo', 'Note'],
+    downloadCsv(`espositori-${fair}.csv`,
+      ['Fiere', 'Priorità', 'Classe', 'Punteggio TTG', 'Azione consigliata', 'Espositore', 'Tipologia', 'Stato', 'Paese', 'Padiglione', 'Stand', 'Email', 'Telefono', 'Sito', 'Primo contatto', 'Prossimo richiamo', 'Note'],
       (rows || []).map((row) => [
-        PRIORITY_LABELS[effectivePriority(row)], row.lead_class || 'Da qualificare', row.ttg_priority_score, row.recommended_action, row.name,
+        (row.fairs?.length ? row.fairs : [row.fair]).join(' + '), PRIORITY_LABELS[effectivePriority(row)], row.lead_class || 'Da qualificare', row.ttg_priority_score, row.recommended_action, row.name,
         TYPE_SHORT[row.organization_type || ''] || '', STATUS_LABELS[row.status], row.country, row.hall, row.stand, row.email, row.phone, row.website,
         row.contacted_at?.slice(0, 10), row.next_followup_at, row.notes.map((n) => n.text).join(' | '),
       ]))
@@ -100,8 +116,8 @@ export default function FairsWorkspace() {
       <div className="fx-wrap">
         <header className="fx-head">
           <div>
-            <h2 className="fx-title">🎪 {FAIR_LABEL}</h2>
-            <p className="fx-sub">{summary.total} espositori · {summary.toContact} da contattare · {summary.contacted} già contattati{summary.overdue ? ` · ${summary.overdue} richiami scaduti` : ''}</p>
+            <h2 className="fx-title">🎪 {fairMeta ? fairMeta.label : 'Tutte le fiere'}</h2>
+            <p className="fx-sub">{summary.total} {fair === 'all' ? 'aziende' : 'espositori'} · {summary.toContact} da contattare · {summary.contacted} già contattati{summary.overdue ? ` · ${summary.overdue} richiami scaduti` : ''}</p>
           </div>
           <details className="fx-menu">
             <summary className="btn btn-ghost btn-sm">Altro ▾</summary>
@@ -113,6 +129,17 @@ export default function FairsWorkspace() {
             </div>
           </details>
         </header>
+
+        <nav className="fx-tabs" role="tablist" aria-label="Fiera" style={{ flexWrap: 'wrap' }}>
+          <button type="button" role="tab" className="fx-tab" aria-selected={fair === 'all'} onClick={() => setFair('all')}>
+            Tutte le fiere{allRows ? <span className="fx-count">{groupExhibitorsAcrossFairs(allRows).length}</span> : null}
+          </button>
+          {TRADE_FAIRS.map((entry) => (
+            <button key={entry.slug} type="button" role="tab" className="fx-tab" aria-selected={fair === entry.slug} onClick={() => setFair(entry.slug)}>
+              {entry.short}{fairCounts[entry.slug] ? <span className="fx-count">{fairCounts[entry.slug]}</span> : null}
+            </button>
+          ))}
+        </nav>
 
         {showImport ? (
           <section className="fx-card">
@@ -133,7 +160,7 @@ export default function FairsWorkspace() {
             </button>
           ))}
         </nav>
-        <p className="fx-hint" style={{ marginTop: -6 }}>{current.hint}</p>
+        <p className="fx-hint" style={{ marginTop: -6 }}>{current.hint}{tab === 'piano' || tab === 'mailing' ? ' Valgono solo per il TTG 2026.' : ''}</p>
 
         {loadError ? <div style={{ color: '#b91c1c' }}>{loadError}</div> : null}
         {rows === null && !loadError ? <div className="fx-empty">Caricamento…</div> : null}
@@ -143,8 +170,8 @@ export default function FairsWorkspace() {
         {rows && rows.length > 0 && tab === 'italiane' ? <DestinazioniTab key="italiane" scope="italiane" rows={italian} now={now} showToast={showToast} onRowChange={onRowChange} onReload={load} /> : null}
         {rows && rows.length > 0 && tab === 'estere' ? <DestinazioniTab key="estere" scope="estere" rows={destinations} now={now} showToast={showToast} onRowChange={onRowChange} onReload={load} /> : null}
         {rows && rows.length > 0 && tab === 'operatori' ? <DestinazioniTab key="operatori" scope="operatori" rows={operators} now={now} showToast={showToast} onRowChange={onRowChange} onReload={load} /> : null}
-        {rows && rows.length > 0 && tab === 'piano' ? <PianoTab rows={rows} showToast={showToast} onRowChange={onRowChange} /> : null}
-        {rows && rows.length > 0 && tab === 'mailing' ? <MailingTab rows={rows} now={now} showToast={showToast} onRowChange={onRowChange} onReload={load} /> : null}
+        {ttgRows.length > 0 && tab === 'piano' ? <PianoTab rows={ttgRows} showToast={showToast} onRowChange={onRowChange} /> : null}
+        {ttgRows.length > 0 && tab === 'mailing' ? <MailingTab rows={ttgRows} now={now} showToast={showToast} onRowChange={onRowChange} onReload={load} /> : null}
       </div>
     </div>
   )

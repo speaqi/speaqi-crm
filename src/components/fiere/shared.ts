@@ -1,5 +1,6 @@
-import type { TradeFairStatus } from '@/lib/trade-fair'
+import { TRADE_FAIRS, type TradeFairStatus } from '@/lib/trade-fair'
 
+/** Le funzioni solo-TTG (piano di visita, mailing «sarò in fiera») restano su questa fiera. */
 export const FAIR = 'ttg-2026'
 export const FAIR_LABEL = 'TTG Travel Experience 2026'
 
@@ -46,4 +47,8 @@ export const TYPE_SHORT: Record<string, string> = {
   dmo: 'Ente del turismo', consorzio: 'Consorzio', assoc_territoriale: 'Associazione territoriale', navigazione: 'Navigazione',
   dmc: 'DMC / incoming', tour_operator: 'Tour operator', catena: 'Catena / resort', trasporto: 'Trasporti', attrazione: 'Museo / attrazione',
   assoc_categoria: 'Associazione', hotel: 'Hotel', agenzia_viaggi: 'Agenzia viaggi', tecnologico: 'Tecnologia / servizi', non_turistica: 'Non turistica',
+}
+
+export function fairShort(slug: string) {
+  return TRADE_FAIRS.find((fair) => fair.slug === slug)?.short || slug
 }

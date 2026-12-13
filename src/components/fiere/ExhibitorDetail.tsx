@@ -16,7 +16,7 @@ import {
   TTG_HOW_TO_GET_THERE,
 } from '@/lib/trade-fair'
 import { OutreachState, TEMPLATE_LABELS } from '@/lib/trade-fair-outreach'
-import { FAIR, formatStamp } from './shared'
+import { formatStamp } from './shared'
 
 export type DetailTab = 'contatto' | 'punteggio' | 'email'
 
@@ -102,7 +102,7 @@ export default function ExhibitorDetail({ row, initialTab = 'contatto', showToas
     setBusy(true)
     try {
       const done = await apiFetch<{ to: string }>('/api/trade-fair-exhibitors/outreach/send', {
-        method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ fair: FAIR, mode: 'test', ids: [row.id] }),
+        method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ fair: row.fair, mode: 'test', ids: [row.id] }),
       })
       showToast(`Test inviato a ${done.to}`)
     } catch (error) {

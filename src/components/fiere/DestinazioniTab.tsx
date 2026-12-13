@@ -87,7 +87,7 @@ export default function DestinazioniTab({ rows, now, showToast, onRowChange, sco
   }, [pendingDrafts, onRowChange])
 
   function exportCompleteList() {
-    downloadCsv(`destinazioni-${scope}-${FAIR}.csv`,
+    downloadCsv(`destinazioni-${scope}.csv`,
       [scope === 'operatori' ? 'Tour operator / DMC' : 'Destinazione / Ente', 'Paese', 'Città', 'Tipologia', 'Categoria', 'Padiglione', 'Stand', 'Referente', 'Email', 'Telefono', 'Sito', 'Scheda fiera', 'Stato', 'Prossimo richiamo', 'Note'],
       rows.map((row) => [row.name, row.country, row.city, TYPE_SHORT[row.organization_type || ''] || '', row.category,
         row.hall, row.stand, row.contact_person, row.email, row.phone, row.website, row.source_url,
@@ -156,7 +156,7 @@ export default function DestinazioniTab({ rows, now, showToast, onRowChange, sco
 
   async function prepareForeignDrafts() {
     if (sendingRef.current || scope !== 'estere') return
-    const eligible = rows.filter((row) => normalizeEmail(row.email) && row.status !== 'not_interested'
+    const eligible = rows.filter((row) => row.fair === FAIR && normalizeEmail(row.email) && row.status !== 'not_interested'
       && (!row.outreach?.destination_email || row.outreach.destination_email.status === 'draft'))
     if (!eligible.length) {
       showToast('Non ci sono nuove bozze estere da preparare')
@@ -192,6 +192,8 @@ export default function DestinazioniTab({ rows, now, showToast, onRowChange, sco
   }
 
   function sendButton(row: FairExhibitor) {
+    // Il testo di queste email parla del TTG: per gli espositori delle altre fiere non parte da qui.
+    if (row.fair !== FAIR) return <span className="fx-muted">Email guide: a parte</span>
     const state = row.outreach?.destination_email?.status
     const noEmail = !normalizeEmail(row.email)
     const excluded = row.status === 'not_interested'
