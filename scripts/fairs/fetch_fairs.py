@@ -88,7 +88,7 @@ def fitur():
 
 
 # ITB non e' qui: il suo elenco (navigate.itb.com) passa da un'app che chiede una
-# sessione con token. Senza un accesso concordato non lo si legge da script.
+# sessione con token: si converte il PDF «Exhibitors A-Z» con itb_from_pdf.py.
 
 # ---------------------------------------------------------------- BMT
 def bmt():
