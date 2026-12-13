@@ -48,6 +48,8 @@ export const BACKUP_TABLES = [
   'receivables',
   // Stato e note delle idee per vendere le guide ai partner (/marketing/idee).
   'marketing_ideas',
+  // Mappa mentale del titolare (/mindmap).
+  'mind_maps',
   // Registro, bozze e spesa dell'ufficio.
   'office_agents',
   'office_events',
@@ -125,6 +127,7 @@ export const BACKUP_TABLES = [
 /** Colonna di ordinamento per le tabelle senza `id`: la paginazione ne ha bisogno. */
 export const BACKUP_ORDER: Record<string, string> = {
   user_state: 'user_id',
+  mind_maps: 'user_id',
   whatsapp_notification_settings: 'user_id',
   wine_project_automation_settings: 'user_id',
   wine_project_reply_checks: 'contact_id',
@@ -171,7 +174,7 @@ export function backupDegraded(result: Pick<BackupResult, 'storage' | 'email' | 
  * (57014) e il backup falliva ogni notte. Vale per `id` e per le tabelle la cui
  * colonna d'ordinamento e' chiave primaria; le altre restano a OFFSET.
  */
-const KEYSET_TABLES_WITHOUT_ID = new Set(['tourism_taxonomy', 'whatsapp_notification_settings', 'wine_project_automation_settings'])
+const KEYSET_TABLES_WITHOUT_ID = new Set(['mind_maps', 'tourism_taxonomy', 'whatsapp_notification_settings', 'wine_project_automation_settings'])
 
 /** Messaggio leggibile anche da un PostgrestError, che non e' un `Error`: prima finiva scritto `[object Object]`. */
 export function backupErrorText(error: unknown) {

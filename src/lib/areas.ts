@@ -41,6 +41,8 @@ export const SUPER_ADMIN_PATHS = [
   '/commerciale',
   // Piano interno per vendere le guide ai partner: dentro Marketing, ma solo del titolare.
   '/marketing/idee',
+  // Mappa mentale personale del titolare.
+  '/mindmap',
   '/incassi',
   '/fatture',
   '/ufficio',

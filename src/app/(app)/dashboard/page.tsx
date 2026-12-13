@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import dynamic from 'next/dynamic'
+import Link from 'next/link'
 import { useCRMContext } from '@/components/layout/CRMContext'
 import { ContactDrawer } from '@/components/crm/ContactDrawer'
 import { CallOutcomeModal } from '@/components/crm/CallOutcomeModal'
@@ -205,6 +206,11 @@ export default function WorkdayPage() {
   function closePanel() { setPanel(null); if (canTodo) void loadTasks(); if (canTourism) void loadWork(); void refresh() }
 
   return <main className={styles.page}>
+    {isAdmin && <Link href="/mindmap" className={styles.mindmapEntry}>
+      <span className={styles.mindmapIcon} aria-hidden>🧠</span>
+      <span><strong>Mappa mentale</strong><small>crm.speaqi.com/mindmap · Speaqi, Assumanoidi, Two Buttons, Fiere, Luigi Carbone, guidasanremo.it</small></span>
+      <span className={styles.mindmapGo} aria-hidden>Apri →</span>
+    </Link>}
     <header className={styles.header}><div><p className={styles.eyebrow}>IL MIO LAVORO</p><h1>La tua giornata, in un posto solo</h1><p>Attività, follow-up e Turismo insieme. Apri una voce per lavorarci.</p></div><button className="btn btn-ghost" onClick={() => { if (canTodo) void loadTasks(); if (canTourism) void loadWork(); void refresh() }}>Aggiorna</button></header>
     {canTodo && <nav className={styles.filters} aria-label="Vista di lavoro"><button type="button" className={workView === 'today' ? styles.active : ''} aria-pressed={workView === 'today'} onClick={() => { setWorkView('today'); void loadTasks() }}>Oggi e follow-up</button><button type="button" className={workView === 'board' ? styles.active : ''} aria-pressed={workView === 'board'} onClick={() => { setPanel(null); setWorkView('board') }}>Kanban attività</button></nav>}
     {workView === 'board' && canTodo ? <section className={styles.boardFrame} aria-label="Kanban attività"><TodoWorkspace forceBoard /></section> : <>

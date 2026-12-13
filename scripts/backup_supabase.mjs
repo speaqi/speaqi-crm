@@ -35,6 +35,7 @@ const DEFAULT_TABLES = [
   'quote_signatures',
   'receivables',
   'marketing_ideas',
+  'mind_maps',
   // Registro, bozze e spesa dell'ufficio.
   'office_agents',
   'office_events',
@@ -144,7 +145,7 @@ async function fetchTable(url, key, table) {
 
   for (let from = 0; ; from += PAGE_SIZE) {
     const to = from + PAGE_SIZE - 1
-    const order = table === 'tourism_taxonomy' ? 'code' : table === 'tourism_crm_links' ? 'entity_id' : 'id'
+    const order = table === 'tourism_taxonomy' ? 'code' : table === 'tourism_crm_links' ? 'entity_id' : table === 'mind_maps' ? 'user_id' : 'id'
     const response = await fetch(`${url}/rest/v1/${table}?select=*&order=${order}.asc`, {
       headers: {
         apikey: key,
