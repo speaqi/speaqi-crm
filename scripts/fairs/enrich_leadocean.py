@@ -28,6 +28,17 @@ def key(value):
     return ' '.join(tokens)
 
 
+# Domini che non sono il sito di un'azienda (piattaforme, accorciatori, social).
+PLATFORM = ('vercel.app', 'github.com', 'github.io', 'bit.ly', 'bitly.com', 'linktr.ee', 'facebook.com', 'instagram.com', 'linkedin.com',
+            'wixsite.com', 'wordpress.com', 'blogspot.com', 'google.com', 'sites.google.com', 'netlify.app', 'herokuapp.com', 'youtube.com')
+
+
+def usable_domain(dom):
+    if not dom or '@' in dom or '/' in dom or not re.fullmatch(r'[a-z0-9.-]+\.[a-z]{2,}', dom):
+        return False
+    return not any(dom == p or dom.endswith('.' + p) for p in PLATFORM)
+
+
 def distinctive(name):
     k = key(name)
     return len(k.split()) >= 2 and len(k.replace(' ', '')) >= 8
@@ -47,7 +58,7 @@ def main(dataset_path, results_dir):
         for item in items:
             c = item.get('company_data') or {}
             dom = (c.get('company_domain') or '').strip().lower()
-            if not dom or not c.get('company_name'):
+            if not usable_domain(dom) or not c.get('company_name'):
                 continue
             by_key[key(c['company_name'])].append({
                 'domain': dom,
