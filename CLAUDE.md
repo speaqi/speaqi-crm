@@ -60,6 +60,16 @@ Il giro automatico per chiudere accordi con i partner di Tourism Intelligence: l
 - Prova sul catalogo vero (27/11/2026, 4.429 aziende italiane): 792 vendono all'estero, 76 pronte da scrivere, 699 con la sola pagina contatti da leggere.
 - **Import LeadOcean del 27/11/2026**: 1.958 aziende italiane nuove in Tourism Intelligence (521 agenzie, 240 tour operator, 125 DMC, 1.057 escursioni ed esperienze), `UNVERIFIED`, senza email (LeadOcean dà solo quelle delle persone): la casella d'ufficio la cerca l'agente sul sito.
 
+### Pacchetti di guide per tour operator (14/12/2026)
+
+- **Listino unico** (`src/lib/guide-packages.ts`, puro e testato): prezzo al pubblico 14,90 €; all'ingrosso da 50 guide 5 €, da 200 4 €, da 1.000 3 € (`GUIDE_PACKAGE_TIERS`, `quoteGuidePackage`). Le email **non dicono i prezzi all'ingrosso** (decisione del titolare): «a una frazione del prezzo al pubblico»; il listino va nel To Do della telefonata e su Telegram.
+- **Terza proposta del giro** (`offer = 'packages'`, `buildPackagesMessage`): a tour operator, DMC e agenzie che scrivono in italiano (`packagesFit`) al posto della rivendita al 20%; chiede quante persone l'anno e un numero di telefono. `settings.packages: false` torna alla rivendita. L'estero (`abroad`) resta com'era.
+- **Prima gli italiani**: senza `settings.foreign: true` si scrive solo ad aziende con sede in Italia. Valori di partenza dell'agente: `daily_new: 20`, `autopilot: true` (valgono solo per un agente non ancora registrato: su quello esistente si scrivono da Ufficio → Squadra → impostazioni).
+- **Chi risponde va chiamato** (`createCallTask`): una risposta che non è un «no» crea una chiamata ad alta priorità sulla scheda del contatto (o un'attività del To Do senza contatto), «Chiamare <azienda>», con il telefono letto dalla risposta (`phoneFromText`), il testo e il listino; una per sequenza (`idempotency_key distribution-reply:<id>`). Telegram dice «📞 Da chiamare».
+- Migration **`20261214100000_distribution_packages.sql`** (vincolo `offer` con `packages`). Senza, il codice ripiega sulla rivendita e lo scrive nel log della corsa.
+- Da fare: preventivo del pacchetto pagato (bonifico o carta) → lotto di codici prepagati creato da solo su Speaqi (oggi «Segna pagato» a mano nella dashboard Speaqi).
+- Test: `tests/guide-packages.unit.test.ts`.
+
 ## Fiere — più fiere, un ente, un tag per fiera (13/12/2026)
 
 - **Fiere in elenco** (`TRADE_FAIRS`, `src/lib/trade-fair.ts`): TTG 2026, **BIT Milano 2027**, **FITUR Madrid 2027**, **ITB Berlino 2027**, **BMT Napoli 2026**. Il «tag» è la fiera: `trade_fair_exhibitors.fair`. Un'azienda in due fiere è **un solo ente** (`entity_id`, Tourism Intelligence) con **due righe**, una per fiera (stato, note, richiami restano per fiera). Il filtro «Fiera» della directory (`/tourism`) legge già `entity_id`.

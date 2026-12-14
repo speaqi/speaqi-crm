@@ -6,6 +6,7 @@
 import { guideLabel } from '../tourism-distribution'
 import { EMAIL_SENDER_NAME } from '../email-ai-framework'
 import { ABROAD_REGIONS } from './partner-profile'
+import { GUIDE_RETAIL_PRICE_CENTS, formatEuroCents } from '../guide-packages'
 
 export const DISTRIBUTION_STEPS = 3
 /** Giorni lavorativi fra una tappa e la successiva: la 2 dopo 4, la 3 dopo altri 6. */
@@ -275,13 +276,21 @@ export type MessageInput = {
   guides?: readonly string[]
   /** Lavora in tutta Italia: si propone il catalogo, non una città. */
   national?: boolean
-  /** `abroad`: guide di città estere su richiesta, a pacchetti (agenzie che vendono viaggi all'estero). */
+  /**
+   * `abroad`: guide di città estere su richiesta, a pacchetti (agenzie che vendono viaggi all'estero).
+   * `packages`: pacchetti di guide a prezzo da operatore (tour operator, DMC, agenzie italiane).
+   */
   offer?: Offer
   /** Le destinazioni estere che nominano (nomi italiani), per dire di quali città parliamo. */
   abroad?: readonly string[]
 }
 
-export type Offer = 'resale' | 'abroad'
+export type Offer = 'resale' | 'abroad' | 'packages'
+
+/** Chi riceve la proposta dei pacchetti: tour operator, DMC e agenzie che scrivono in italiano. */
+export function packagesFit(segment: Segment, language: Language): boolean {
+  return language === 'it' && (segment === 'operator' || segment === 'agency')
+}
 
 const EN_CITY: Record<string, string> = {
   roma: 'Rome', milano: 'Milan', venezia: 'Venice', firenze: 'Florence', napoli: 'Naples', pompei: 'Pompeii',
@@ -330,6 +339,7 @@ function guidesLine(input: MessageInput) {
  */
 export function buildDistributionMessage(input: MessageInput): { subject: string; body: string } {
   if (input.offer === 'abroad') return buildAbroadMessage(input)
+  if (input.offer === 'packages') return buildPackagesMessage(input)
   const g = guidesLine(input)
   const audience = AUDIENCE[input.language][input.segment]
   const hook = input.hook ? `${input.hook.trim()}\n\n` : ''
@@ -374,6 +384,61 @@ export function buildDistributionMessage(input: MessageInput): { subject: string
   return { subject: `Re: ${subject}`, body: [
     'Hello,',
     `this is the last time I write about this. If one day you would like to offer ${g.short} and those of other cities ${audience}, with a commission on every sale, a reply to this email is all it takes.`,
+    'Thank you for your time and all the best.',
+    signature('en'),
+  ].join('\n\n') }
+}
+
+/**
+ * Pacchetti di guide per tour operator, DMC e agenzie: le comprano in anticipo, un codice per
+ * cliente, e le danno con il viaggio. L'email dice il prezzo al pubblico e «a una frazione»:
+ * i prezzi all'ingrosso (`guide-packages.ts`) si dicono al telefono e nel preventivo.
+ * Chiede quante persone e un numero di telefono: il seguito è una chiamata.
+ */
+function buildPackagesMessage(input: MessageInput): { subject: string; body: string } {
+  const g = guidesLine(input)
+  const hook = input.hook ? `${input.hook.trim()}\n\n` : ''
+  const retail = formatEuroCents(GUIDE_RETAIL_PRICE_CENTS)
+  const plural = g.short.startsWith('le ') || g.short.startsWith('the guides')
+  if (input.language === 'it') {
+    const subject = `${plural ? 'Le guide' : 'La guida'} ${g.subjectCity} per i vostri clienti, a prezzo da operatore`
+    if (input.step === 1) return { subject, body: [
+      `Buongiorno,\nsono ${EMAIL_SENDER_NAME}, fondatore di Speaqi.`,
+      `${hook}Con Speaqi Guides pubblichiamo guide digitali delle città: mappa, itinerari e racconti audio e video dei luoghi, in più lingue, da aprire sul telefono senza installare niente. ${g.live}`,
+      `Al pubblico una guida costa ${retail}. A tour operator, DMC e agenzie la diamo a pacchetti, a una frazione di quel prezzo:\n- comprate le guide che vi servono, con un codice per ogni cliente;\n- le date insieme al viaggio o le inserite nei vostri pacchetti, come servizio vostro;\n- il cliente apre la guida dal telefono e la usa per tutto il soggiorno.`,
+      'Se le interessa, mi dica per quante persone all’anno vi servirebbero e le preparo la proposta. Se preferisce, mi lasci un numero e la chiamo io.',
+      OPT_OUT.it, signature('it'),
+    ].join('\n\n') }
+    if (input.step === 2) return { subject: `Re: ${subject}`, body: [
+      'Buongiorno,',
+      `riprendo in breve la mia email dei giorni scorsi: ${g.short} (${g.link}) a pacchetti per i vostri clienti, a una frazione dei ${retail} del prezzo al pubblico.`,
+      'Per quante persone all’anno vi servirebbero? Con un numero di telefono la chiamo io, bastano cinque minuti.',
+      OPT_OUT.it, signature('it'),
+    ].join('\n\n') }
+    return { subject: `Re: ${subject}`, body: [
+      'Buongiorno,',
+      `è l’ultima volta che le scrivo su questo. Se in futuro vorrete dare ai vostri clienti ${g.short} e quelle delle altre città, a prezzo da operatore, mi basta una risposta a questa email.`,
+      'Grazie dell’attenzione e buon lavoro.',
+      signature('it'),
+    ].join('\n\n') }
+  }
+  const subject = `${g.subjectCity} city ${plural ? 'guides' : 'guide'} for your customers, at trade prices`
+  if (input.step === 1) return { subject, body: [
+    `Hello,\nI’m ${EMAIL_SENDER_NAME}, founder of Speaqi.`,
+    `${hook}Speaqi Guides publishes digital city guides: a map, itineraries and audio and video stories of each place, in several languages, opened on the phone with nothing to install. ${g.live}`,
+    `A guide costs ${retail} to the public. To tour operators, DMCs and agencies we sell them in packs, at a fraction of that price:\n- you buy the guides you need, with one code per customer;\n- you give them with the trip or include them in your packages, as your own service;\n- your customers open the guide on their phone and use it throughout their stay.`,
+    'If you are interested, tell me roughly how many travellers a year and I will prepare a proposal. Or leave me a phone number and I will call you.',
+    OPT_OUT.en, signature('en'),
+  ].join('\n\n') }
+  if (input.step === 2) return { subject: `Re: ${subject}`, body: [
+    'Hello,',
+    `just a short follow-up on my email from the past days: ${g.short} (${g.link}) in packs for your customers, at a fraction of the ${retail} public price.`,
+    'Roughly how many travellers a year would you need them for? With a phone number I can call you, five minutes are enough.',
+    OPT_OUT.en, signature('en'),
+  ].join('\n\n') }
+  return { subject: `Re: ${subject}`, body: [
+    'Hello,',
+    `this is the last time I write about this. If one day you would like to give your customers ${g.short} and those of other cities at trade prices, a reply to this email is all it takes.`,
     'Thank you for your time and all the best.',
     signature('en'),
   ].join('\n\n') }
@@ -472,6 +537,25 @@ export function classifyReply(input: { subject?: string | null; body?: string | 
   if (/(unsubscribe|cancellami|cancellatemi|rimuov|togliete|toglietemi|remove (me|us)|do not contact|non contattate|stop (sending|emailing))/.test(text)) return 'unsubscribe'
   if (/(non (siamo|sono) interessat|not interested|no,? grazie|no thank|non ci interessa|non è di nostro interesse|not (a good )?fit for us|we are not looking)/.test(text)) return 'not_interested'
   return 'reply'
+}
+
+/**
+ * Un numero di telefono scritto nella risposta (firma compresa), per la telefonata: il primo che
+ * ha almeno 9 cifre. Niente date, partite IVA o codici d'ordine scambiati per numeri.
+ */
+export function phoneFromText(text: string | null | undefined): string | null {
+  const source = String(text || '')
+  const re = /(?:\+|00)?\d[\d\s./()-]{7,18}\d/g
+  for (const match of source.matchAll(re)) {
+    const raw = match[0].trim()
+    const before = source.slice(Math.max(0, (match.index || 0) - 14), match.index || 0).toLowerCase()
+    if (/(p\.?\s?iva|vat|c\.?f\.?|cod|iban|n\.\s?ordine)\W*$/.test(before)) continue
+    if (/^\d{1,2}[./-]\d{1,2}[./-]\d{2,4}$/.test(raw)) continue
+    const digits = raw.replace(/\D/g, '')
+    if (digits.length < 9 || digits.length > 15) continue
+    if (/^(?:\+|00)?(?:39)?\s*[03]/.test(raw) || raw.startsWith('+') || raw.startsWith('00')) return raw.replace(/\s+/g, ' ')
+  }
+  return null
 }
 
 /** Un ritorno al mittente: arriva dal server di posta, non da chi abbiamo scritto. */

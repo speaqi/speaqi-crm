@@ -131,7 +131,7 @@ test('risposte: automatiche, no, disiscrizione, persona; ritorni al mittente', (
 })
 
 test('impostazioni: pilota acceso di default, tetti rispettati', () => {
-  assert.deepEqual({ ...distributionSettings({}), cityOrder: undefined }, { dailyNew: 5, autopilot: false, cityOrder: undefined, siteReads: 20, abroad: true })
+  assert.deepEqual({ ...distributionSettings({}), cityOrder: undefined }, { dailyNew: 5, autopilot: false, cityOrder: undefined, siteReads: 20, abroad: true, packages: true, foreign: false })
   assert.equal(distributionSettings({ abroad: false }).abroad, false)
   assert.equal(distributionSettings({ site_reads: 500 }).siteReads, 60)
   assert.equal(distributionSettings({ site_reads: 0 }).siteReads, 0)

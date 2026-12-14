@@ -12,9 +12,10 @@ import { addOfficeOutputOnce } from './office-agents/shared'
 import {
   DEFAULT_CITY_ORDER, DEFAULT_DAILY_NEW, DISTRIBUTION_FROM_DEFAULT, DISTRIBUTION_STEPS, MAX_DAILY_NEW,
   acceptHook, buildDistributionMessage, classifyReply, dayRotation, emailDomain, isBounce, nextDueAfterStep, outcomeOf,
-  romeDay, selectDistributionCandidates, selectAbroadCandidates, interleaveCandidates, withinSendWindow, addBusinessDays,
-  type DistributionCandidate, type DistributionRow, type Language, type Segment,
+  packagesFit, phoneFromText, romeDay, selectDistributionCandidates, selectAbroadCandidates, interleaveCandidates, withinSendWindow, addBusinessDays,
+  type DistributionCandidate, type DistributionRow, type Language, type Offer, type Segment,
 } from '../office/distribution-outreach'
+import { guidePackagePriceList } from '../guide-packages'
 import type { CRMContact } from '@/types'
 
 type Admin = any
@@ -35,7 +36,7 @@ export const distributionDailyCap = () => {
   return Number.isFinite(value) && value >= 0 ? Math.min(value, 100) : 20
 }
 
-export type DistributionSettings = { dailyNew: number; autopilot: boolean; cityOrder: string[]; siteReads: number; abroad: boolean }
+export type DistributionSettings = { dailyNew: number; autopilot: boolean; cityOrder: string[]; siteReads: number; abroad: boolean; packages: boolean; foreign: boolean }
 export function distributionSettings(raw: Record<string, unknown> | null | undefined): DistributionSettings {
   const s = raw || {}
   const daily = Math.floor(Number(s.daily_new))
@@ -50,12 +51,17 @@ export function distributionSettings(raw: Record<string, unknown> | null | undef
     siteReads: Number.isFinite(reads) && reads >= 0 ? Math.min(reads, MAX_SITE_READS) : DEFAULT_SITE_READS,
     // Guide di città estere su richiesta per chi vende viaggi all'estero: `abroad: false` le spegne.
     abroad: s.abroad !== false,
+    // Pacchetti di guide a prezzo da operatore per tour operator, DMC e agenzie italiane (al posto
+    // della rivendita al 20%): `packages: false` torna alla rivendita.
+    packages: s.packages !== false,
+    // Prima gli italiani (decisione del 14/12/2026): le aziende straniere solo con `foreign: true`.
+    foreign: s.foreign === true,
   }
 }
 
 type OutreachRow = {
   id: string; user_id: string; entity_id: string; contact_id: string | null; deal_id: string | null; email: string; email_domain: string
-  guide_slug: string | null; guides: string[] | null; national: boolean | null; offer?: 'resale' | 'abroad' | null; abroad?: string[] | null; segment: Segment; language: Language; status: string; step: number; next_due_at: string | null
+  guide_slug: string | null; guides: string[] | null; national: boolean | null; offer?: Offer | null; abroad?: string[] | null; segment: Segment; language: Language; status: string; step: number; next_due_at: string | null
   gmail_thread_id: string | null; last_rfc_message_id: string | null; last_sent_at: string | null; last_checked_at: string | null
   created_at: string; reply: Record<string, unknown> | null
 }
@@ -219,7 +225,7 @@ export async function prepareDistributionMessages(admin: Admin, ctx: AgentContex
   for (const row of due || []) {
     const step = row.step + 1
     const message = buildDistributionMessage({ step, language: row.language, segment: row.segment, guideSlug: row.guide_slug || 'roma',
-      guides: row.guides || [], national: Boolean(row.national), offer: row.offer === 'abroad' ? 'abroad' : 'resale', abroad: row.abroad || [] })
+      guides: row.guides || [], national: Boolean(row.national), offer: row.offer || 'resale', abroad: row.abroad || [] })
     const name = row.entity?.name || row.email
     const outputId = await insertMessage(admin, ctx, { ...row, name }, step, message, settings.autopilot)
     if (outputId) outputs.push(outputId)
@@ -236,11 +242,12 @@ export async function prepareDistributionMessages(admin: Admin, ctx: AgentContex
   let created = 0
   const skipped: string[] = []
   if (wanted > 0) {
-    const [rows, existing] = await Promise.all([
+    const [allRows, existing] = await Promise.all([
       loadCandidateRows(admin, ctx, settings, profileState),
       admin.from('distribution_outreach').select('entity_id,email,email_domain').eq('user_id', userId).limit(20_000),
     ])
     const prior = checked(existing) as Array<{ entity_id: string; email: string; email_domain: string }>
+    const rows = settings.foreign ? allRows : allRows.filter((r) => String(r.country_code || '').toUpperCase() === 'IT')
     const descriptions = new Map(rows.map((r) => [r.entity_id, r.description]))
     const extra = new Map(rows.map((r) => [r.entity_id, r]))
     const exclusions = { excludedEntityIds: prior.map((p) => p.entity_id), excludedDomains: prior.map((p) => p.email_domain), excludedEmails: prior.map((p) => p.email) }
@@ -249,6 +256,7 @@ export async function prepareDistributionMessages(admin: Admin, ctx: AgentContex
     const resale = selectDistributionCandidates({ rows: rows.filter((r) => r.offer !== 'abroad'), limit: wanted * 4, cityOrder: settings.cityOrder, rotation: dayRotation(now), ...exclusions })
     const abroad = settings.abroad ? selectAbroadCandidates({ rows: rows.filter((r) => r.offer === 'abroad'), limit: wanted * 4, ...exclusions }) : []
     const pool = interleaveCandidates(resale, abroad)
+    let packagesUnavailable = false
     for (const candidate of pool) {
       if (created >= wanted) break
       const blocked = await blockedFor(admin, userId, candidate)
@@ -261,12 +269,21 @@ export async function prepareDistributionMessages(admin: Admin, ctx: AgentContex
       const guides = national || isAbroad ? [] : (info?.guides || []).filter((g) => g !== candidate.guide_slug).slice(0, 2)
       const segment = info?.activities?.length ? segmentOfActivities(info.activities as Activity[]) : candidate.segment
       const hook = await writeHook(ctx, { ...candidate, description: descriptions.get(candidate.entity_id) || null })
-      const message = buildDistributionMessage({ step: 1, language: candidate.language, segment, guideSlug: candidate.guide_slug, hook, guides, national,
-        offer: isAbroad ? 'abroad' : 'resale', abroad: abroadPlaces })
-      const outreach = await admin.from('distribution_outreach').insert({ user_id: userId, entity_id: candidate.entity_id, email: candidate.email,
+      let offer: Offer = isAbroad ? 'abroad' : settings.packages && !packagesUnavailable && packagesFit(segment, candidate.language) ? 'packages' : 'resale'
+      const insertOutreach = (chosen: Offer) => admin.from('distribution_outreach').insert({ user_id: userId, entity_id: candidate.entity_id, email: candidate.email,
         email_domain: emailDomain(candidate.email), guide_slug: candidate.guide_slug || null, ...(profileState.ok ? { guides, national } : {}),
-        ...(isAbroad ? { offer: 'abroad', abroad: abroadPlaces } : {}), segment, language: candidate.language,
+        ...(chosen !== 'resale' ? { offer: chosen } : {}), ...(isAbroad ? { abroad: abroadPlaces } : {}), segment, language: candidate.language,
         status: 'active', step: 0, next_due_at: null }).select('id,user_id,email').single()
+      let outreach = await insertOutreach(offer)
+      // Senza la migration dei pacchetti il database rifiuta l'offerta: si torna alla rivendita e lo si dice una volta.
+      if (outreach.error && offer === 'packages' && (outreach.error as { code?: string }).code === '23514') {
+        packagesUnavailable = true
+        ctx.log('Proposta dei pacchetti spenta: manca la migration 20261214100000_distribution_packages.sql')
+        offer = 'resale'
+        outreach = await insertOutreach(offer)
+      }
+      const message = buildDistributionMessage({ step: 1, language: candidate.language, segment, guideSlug: candidate.guide_slug, hook, guides, national,
+        offer, abroad: abroadPlaces })
       if (outreach.error) {
         if ((outreach.error as { code?: string }).code === '23505') continue
         throw outreach.error
@@ -342,7 +359,9 @@ async function ensureCrm(admin: Admin, userId: string, outreach: OutreachRow, en
         next_step_due: addBusinessDays(now, 4).toISOString(),
         evidence: [{ kind: 'distribution_outreach', text: outreach.offer === 'abroad'
           ? `Primo contatto dall’agente Distribuzione: guide di città estere su richiesta${outreach.abroad?.length ? ` (${outreach.abroad.join(', ')})` : ''}.`
-          : `Primo contatto dall’agente Distribuzione (guida ${guideLabel(outreach.guide_slug || '')}).` }] })
+          : outreach.offer === 'packages'
+            ? `Primo contatto dall’agente Distribuzione: pacchetti di guide a prezzo da operatore (guida ${guideLabel(outreach.guide_slug || '')}).`
+            : `Primo contatto dall’agente Distribuzione (guida ${guideLabel(outreach.guide_slug || '')}).` }] })
         .select('id').single()
       if (!inserted.error) dealId = inserted.data.id
     }
@@ -433,6 +452,27 @@ export async function sendApprovedDistributionMessages(admin: Admin, userId: str
   return report
 }
 
+/**
+ * Chi risponde va chiamato: il seguito di una risposta è una telefonata del titolare. Con il
+ * contatto nel CRM è una chiamata sulla sua scheda (Oggi, Follow-up); senza, un'attività del To Do.
+ * Una per sequenza (`idempotency_key`): rileggere la stessa risposta non ne crea un'altra.
+ */
+async function createCallTask(admin: Admin, userId: string, row: OutreachRow, name: string, input: { phone: string | null; text: string; now: Date }) {
+  const offer = row.offer === 'packages' ? 'pacchetti di guide' : row.offer === 'abroad' ? 'guide di città estere' : 'rivendita delle guide'
+  const note = [`Ha risposto all’email di Distribuzione (${offer}).`, input.phone ? `Telefono: ${input.phone}` : `Email: ${row.email}`,
+    row.offer === 'packages' ? `Listino: ${guidePackagePriceList().join('; ')}.` : '',
+    input.text ? `Risposta: ${input.text.replace(/\s+/g, ' ').slice(0, 800)}` : ''].filter(Boolean).join('\n')
+  const due = input.now.toISOString()
+  const task = await admin.from('tasks').insert({
+    user_id: userId, contact_id: row.contact_id || null, type: row.contact_id ? 'call' : 'todo',
+    title: `Chiamare ${name}`.slice(0, 200), note, due_date: due, priority: 'high', status: 'pending',
+    ...(row.contact_id ? {} : { area: 'speaqi', progress_state: 'todo', progress_percent: 0 }),
+    idempotency_key: `distribution-reply:${row.id}`,
+  })
+  if (task.error && (task.error as { code?: string }).code !== '23505') throw task.error
+  if (row.contact_id) await admin.from('contacts').update({ next_action_at: due, next_followup_at: due }).eq('id', row.contact_id)
+}
+
 // ——— Risposte (stesso job) ———
 
 export type ReplyReport = { checked: number; replied: number; stopped: number; bounced: number; completed: number; errors: string[] }
@@ -475,8 +515,11 @@ export async function checkDistributionReplies(admin: Admin, userId: string, opt
         if (pendingOutputs?.length) await admin.from('office_agent_outputs').update({ status: 'rejected', decided_at: at })
           .in('id', pendingOutputs.map((o) => o.output_id)).eq('status', 'pending')
         if (outcome.commercial) await admin.from('tourism_distribution').update({ commercial_status: outcome.commercial, updated_at: at }).eq('user_id', userId).eq('entity_id', row.entity_id)
+        let phone: string | null = null
         if (kind === 'reply') {
-          await moveDeal(admin, row.deal_id, { stage: 'trattativa', next_step: 'Rispondere: ha risposto all’email di Distribuzione', next_step_due: at }, now)
+          phone = phoneFromText(human?.m.text)
+          await moveDeal(admin, row.deal_id, { stage: 'trattativa', next_step: phone ? `Chiamare ${phone}: ha risposto all’email di Distribuzione` : 'Chiamare o rispondere: ha risposto all’email di Distribuzione', next_step_due: at }, now)
+          await createCallTask(admin, userId, row, name, { phone, text: human?.m.text || '', now }).catch((e) => report.errors.push(`${name}: telefonata non segnata (${errorMessage(e, 'errore')})`))
           report.replied++
         } else if (kind === 'bounce') {
           await moveDeal(admin, row.deal_id, { next_step: 'Email non recapitabile: trovare un altro recapito', next_step_due: at }, now)
@@ -493,7 +536,8 @@ export async function checkDistributionReplies(admin: Admin, userId: string, opt
         }
         const label = kind === 'reply' ? '📩 Ha risposto' : kind === 'bounce' ? '⚠️ Email non recapitabile' : '✖️ Non interessato'
         const text = [`*${label}: ${name}*`, human ? `${human.m.from || ''}` : row.email, human ? human.m.text.replace(/\s+/g, ' ').slice(0, 600) : '',
-          kind === 'reply' ? 'La trattativa è passata a «trattativa»: tocca a te.' : ''].filter(Boolean).join('\n')
+          kind === 'reply' ? `${phone ? `📞 Da chiamare: ${phone}` : '📞 Da chiamare (il numero non è nella risposta: cercalo nella scheda o rispondi)'}. È nel To Do e la trattativa è passata a «trattativa».` : '',
+          kind === 'reply' && row.offer === 'packages' ? `Listino pacchetti: ${guidePackagePriceList().join('; ')}.` : ''].filter(Boolean).join('\n')
         const buttons = [[...(row.contact_id ? [{ text: 'Apri il contatto', url: `${baseUrl()}/contacts/${row.contact_id}` }] : []),
           ...(human?.m.threadId ? [{ text: 'Apri in Gmail', url: `https://mail.google.com/mail/u/0/#all/${human.m.threadId}` }] : [])]]
         if (buttons[0].length) await sendTelegramButtons(text, buttons).catch(() => undefined)
