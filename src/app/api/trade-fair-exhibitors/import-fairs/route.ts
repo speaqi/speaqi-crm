@@ -4,6 +4,7 @@ import { requireRouteUser } from '@/lib/server/supabase'
 import { FAIR_DATASETS } from '@/lib/server/fair-datasets'
 import { createFairEntities, loadFairPlan, writeFairRows } from '@/lib/server/fair-import'
 import { PLAN_REPORT_HEADER, planReportRows, planSummary } from '@/lib/fair-import-plan'
+import { forgetCatalogStats } from '@/lib/server/tourism-stats-cache'
 
 /**
  * Import delle fiere BIT, FITUR, ITB e BMT dal CRM (Fiere → Altro → «Importa le fiere»),
@@ -35,6 +36,7 @@ export async function POST(request: NextRequest) {
     if (body.step === 'entities') {
       const before = plan.toCreate.length
       const result = await createFairEntities(auth.supabase, plan, ENTITIES_PER_STEP)
+      if (result.created) forgetCatalogStats(auth.user.id)
       return Response.json({ ...result, remaining_before: before, remaining_after: before - result.processed })
     }
     if (body.step === 'rows') {

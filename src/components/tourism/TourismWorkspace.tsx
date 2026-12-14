@@ -343,6 +343,7 @@ export default function TourismWorkspace() {
   const [deckFor, setDeckFor] = useState<TourismEntity | null>(null)
   const [tab, setTab] = useState('overview'),
     [overview, setOverview] = useState<Overview | null>(null),
+    [statsError, setStatsError] = useState(''),
     [coverage, setCoverage] = useState<Coverage | null>(null),
     [rows, setRows] = useState<Row[]>([]),
     [total, setTotal] = useState(0),
@@ -422,12 +423,13 @@ export default function TourismWorkspace() {
   }, [])
   useEffect(() => {
     let live = true
+    // I numeri contano tutto il catalogo e possono andare in timeout: l'errore resta nella Panoramica, non copre le altre schede.
     apiFetch<Overview>('/api/tourism?view=overview')
       .then((r) => {
-        if (live) setOverview(r)
+        if (live) { setOverview(r); setStatsError('') }
       })
       .catch((e) => {
-        if (live) setError(e.message)
+        if (live) setStatsError(e.message)
       })
     return () => {
       live = false
@@ -455,7 +457,7 @@ export default function TourismWorkspace() {
         if (live) setCoverage(data)
       })
       .catch((error) => {
-        if (live) setError(error.message)
+        if (live) setStatsError(error.message)
       })
     return () => {
       live = false
@@ -706,6 +708,12 @@ export default function TourismWorkspace() {
             <button onClick={() => setNotice('')} aria-label="Chiudi notifica">
               ×
             </button>
+          </div>
+        )}
+        {tab === 'overview' && statsError && (
+          <div className={s.notice} role="status">
+            I numeri del catalogo non sono arrivati (il database ha impiegato troppo). Le altre schede funzionano.
+            <button onClick={() => { setStatsError(''); refresh() }}>Riprova</button>
           </div>
         )}
         {tab === 'overview' && (

@@ -22,6 +22,7 @@ import {
 } from '@/lib/server/tourism'
 import pilot from '@/data/tourism-italy-pilot'
 import { createServiceRoleClient } from '@/lib/server/supabase'
+import { cachedCatalogStats } from '@/lib/server/tourism-stats-cache'
 import { crmErrorText } from '@/lib/office/entity-activation'
 
 export const dynamic = 'force-dynamic'
@@ -139,9 +140,7 @@ export async function GET(request: NextRequest) {
       })
     }
     if (params.get('view') === 'overview') {
-      const { data, error } = await sb.rpc('tourism_overview')
-      if (error) throw error
-      return tourismResponse(data)
+      return tourismResponse(await cachedCatalogStats(sb, 'tourism_overview', owner, params.get('fresh') === '1'))
     }
     if (params.get('view') === 'destinations') {
       const { data, error } = await sb.rpc('tourism_destination_options')
@@ -149,9 +148,7 @@ export async function GET(request: NextRequest) {
       return tourismResponse({ destinations: data || [] })
     }
     if (params.get('view') === 'coverage') {
-      const { data, error } = await sb.rpc('tourism_catalog_coverage')
-      if (error) throw error
-      return tourismResponse(data)
+      return tourismResponse(await cachedCatalogStats(sb, 'tourism_catalog_coverage', owner, params.get('fresh') === '1'))
     }
     if (params.get('view') === 'graph') {
       if (params.get('focus')) {
