@@ -7,6 +7,7 @@ import ElencoTab from '@/components/fiere/ElencoTab'
 import DestinazioniTab from '@/components/fiere/DestinazioniTab'
 import MailingTab from '@/components/fiere/MailingTab'
 import PianoTab from '@/components/fiere/PianoTab'
+import FairBatchImport from '@/components/fiere/FairBatchImport'
 import { downloadCsv, FAIR, FAIR_LABEL, TYPE_SHORT } from '@/components/fiere/shared'
 import { effectivePriority, FairExhibitor, foreignDestinations, groupExhibitorsAcrossFairs, italianDestinations, tourOperators, PRIORITY_LABELS, STATUS_LABELS, summarize, TRADE_FAIRS, TTG_FLOOR_MAP, TTG_HOW_TO_GET_THERE } from '@/lib/trade-fair'
 import type { OutreachState } from '@/lib/trade-fair-outreach'
@@ -30,6 +31,7 @@ export default function FairsWorkspace() {
   const [tab, setTab] = useState<Tab>('elenco')
   const [now, setNow] = useState(() => new Date())
   const [showImport, setShowImport] = useState(false)
+  const [showBatch, setShowBatch] = useState(false)
   const [importText, setImportText] = useState('')
   const [importing, setImporting] = useState(false)
 
@@ -125,7 +127,8 @@ export default function FairsWorkspace() {
               <a href={TTG_FLOOR_MAP} target="_blank" rel="noopener noreferrer">🗺️ Mappa dei padiglioni</a>
               <a href={TTG_HOW_TO_GET_THERE} target="_blank" rel="noopener noreferrer">🚇 Come arrivare in fiera</a>
               <button type="button" onClick={exportAll} disabled={!rows?.length}>⬇ Esporta tutto in CSV</button>
-              <button type="button" onClick={() => { setShowImport((v) => !v) }}>⬆ Importa un elenco</button>
+              <button type="button" onClick={() => { setShowBatch(true); setShowImport(false) }}>⬆ Importa le fiere (BIT, FITUR, ITB, BMT)</button>
+              <button type="button" onClick={() => { setShowImport((v) => !v); setShowBatch(false) }}>⬆ Importa un elenco</button>
             </div>
           </details>
         </header>
@@ -140,6 +143,8 @@ export default function FairsWorkspace() {
             </button>
           ))}
         </nav>
+
+        {showBatch ? <FairBatchImport onDone={load} onClose={() => setShowBatch(false)} /> : null}
 
         {showImport ? (
           <section className="fx-card">
