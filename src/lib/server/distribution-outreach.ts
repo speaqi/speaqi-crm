@@ -12,7 +12,7 @@ import { addOfficeOutputOnce } from './office-agents/shared'
 import {
   DEFAULT_CITY_ORDER, DEFAULT_DAILY_NEW, DISTRIBUTION_FROM_DEFAULT, DISTRIBUTION_STEPS, MAX_DAILY_NEW,
   acceptHook, buildDistributionMessage, classifyReply, dayRotation, emailDomain, isBounce, nextDueAfterStep, outcomeOf,
-  packagesFit, phoneFromText, romeDay, selectDistributionCandidates, selectAbroadCandidates, interleaveCandidates, withinSendWindow, addBusinessDays,
+  packagesFit, phoneFromText, romeDay, segmentOf, selectDistributionCandidates, selectAbroadCandidates, interleaveCandidates, withinSendWindow, addBusinessDays,
   type DistributionCandidate, type DistributionRow, type Language, type Offer, type Segment,
 } from '../office/distribution-outreach'
 import { guidePackagePriceList } from '../guide-packages'
@@ -193,11 +193,59 @@ type CandidateRow = DistributionRow & { description: string | null; guides?: str
  * Da chi si sceglie: in Italia i profili pronti (guida online e casella, strutture ricettive
  * escluse); fuori dall'Italia la classifica di Tourism Intelligence come prima.
  */
-async function loadCandidateRows(admin: Admin, ctx: AgentContext, _settings: DistributionSettings, state: ProfileState): Promise<CandidateRow[]> {
-  const legacy = (await loadDistributionRows(admin, ctx.agent.user_id)).filter((r) => r.type_code !== 'accommodation')
-  if (!state.ok) return legacy
-  const profiles = await loadProfileRows(admin, ctx.agent.user_id)
+async function loadCandidateRows(admin: Admin, userId: string, profilesOk: boolean): Promise<CandidateRow[]> {
+  const legacy = (await loadDistributionRows(admin, userId)).filter((r) => r.type_code !== 'accommodation')
+  if (!profilesOk) return legacy
+  const profiles = await loadProfileRows(admin, userId)
   return [...profiles, ...legacy.filter((r) => r.country_code !== 'IT')]
+}
+
+/** Un primo contatto scelto: chi, con quali guide, quale proposta. */
+export type NewContactPick = {
+  candidate: DistributionCandidate; description: string | null; isAbroad: boolean; abroadPlaces: string[]
+  national: boolean; guides: string[]; segment: Segment; offer: Offer
+}
+
+/**
+ * La scelta dei primi contatti, una sola per l'agente e per la simulazione: candidati, esclusioni
+ * (già scritti, stesso dominio, disiscritti, scambi recenti, trattative seguite da una persona),
+ * guide e proposta. Sola lettura: chi chiama decide cosa farne. `visit` restituisce true se il
+ * contatto è stato preso; ci si ferma a `wanted` presi.
+ */
+async function forEachNewContact(admin: Admin, userId: string, settings: DistributionSettings, profilesOk: boolean, now: Date, wanted: number,
+  visit: (pick: NewContactPick) => Promise<boolean>): Promise<{ skipped: string[]; pool: number; rows: number }> {
+  const skipped: string[] = []
+  const [allRows, existing] = await Promise.all([
+    loadCandidateRows(admin, userId, profilesOk),
+    admin.from('distribution_outreach').select('entity_id,email,email_domain').eq('user_id', userId).limit(20_000),
+  ])
+  const prior = checked(existing) as Array<{ entity_id: string; email: string; email_domain: string }>
+  const rows = settings.foreign ? allRows : allRows.filter((r) => String(r.country_code || '').toUpperCase() === 'IT')
+  const extra = new Map(rows.map((r) => [r.entity_id, r]))
+  const exclusions = { excludedEntityIds: prior.map((p) => p.entity_id), excludedDomains: prior.map((p) => p.email_domain), excludedEmails: prior.map((p) => p.email) }
+  // Due proposte nello stesso giro e nello stesso tetto giornaliero: le guide italiane (pacchetti o
+  // rivendita) e le guide di città estere su richiesta, alternate.
+  const resale = selectDistributionCandidates({ rows: rows.filter((r) => r.offer !== 'abroad'), limit: wanted * 4, cityOrder: settings.cityOrder, rotation: dayRotation(now), ...exclusions })
+  const abroad = settings.abroad ? selectAbroadCandidates({ rows: rows.filter((r) => r.offer === 'abroad'), limit: wanted * 4, ...exclusions }) : []
+  const pool = interleaveCandidates(resale, abroad)
+  let taken = 0
+  for (const candidate of pool) {
+    if (taken >= wanted) break
+    const blocked = await blockedFor(admin, userId, candidate)
+    if (blocked) { skipped.push(`${candidate.name}: ${blocked}`); continue }
+    const info = extra.get(candidate.entity_id)
+    const isAbroad = info?.offer === 'abroad'
+    const abroadPlaces = isAbroad ? (info?.abroad || []).slice(0, 3) : []
+    const national = !isAbroad && Boolean(info?.national)
+    // Le guide dei posti in cui lavora (la principale per prima), o il catalogo per chi lavora in tutta Italia.
+    const guides = national || isAbroad ? [] : (info?.guides || []).filter((g) => g !== candidate.guide_slug).slice(0, 2)
+    const segment = info?.activities?.length ? segmentOfActivities(info.activities as Activity[]) : candidate.segment
+    // I pacchetti vanno a tour operator, DMC e agenzie: dalle attività lette o, se non dicono niente, dal tipo dell'ente.
+    const fitsPackages = packagesFit(segment, candidate.language) || packagesFit(segmentOf(candidate.type_code), candidate.language)
+    const offer: Offer = isAbroad ? 'abroad' : settings.packages && fitsPackages ? 'packages' : 'resale'
+    if (await visit({ candidate, description: info?.description || null, isAbroad, abroadPlaces, national, guides, segment, offer })) taken++
+  }
+  return { skipped, pool: pool.length, rows: rows.length }
 }
 
 const isoWeek = (d: Date) => {
@@ -263,36 +311,13 @@ export async function prepareDistributionMessages(admin: Admin, ctx: AgentContex
   const todayCount = (recent || []).filter((r) => romeDay(new Date(r.created_at)) === romeDay(now)).length
   const wanted = Math.max(0, settings.dailyNew - todayCount)
   let created = 0
-  const skipped: string[] = []
+  let skipped: string[] = []
   if (wanted > 0) {
-    const [allRows, existing] = await Promise.all([
-      loadCandidateRows(admin, ctx, settings, profileState),
-      admin.from('distribution_outreach').select('entity_id,email,email_domain').eq('user_id', userId).limit(20_000),
-    ])
-    const prior = checked(existing) as Array<{ entity_id: string; email: string; email_domain: string }>
-    const rows = settings.foreign ? allRows : allRows.filter((r) => String(r.country_code || '').toUpperCase() === 'IT')
-    const descriptions = new Map(rows.map((r) => [r.entity_id, r.description]))
-    const extra = new Map(rows.map((r) => [r.entity_id, r]))
-    const exclusions = { excludedEntityIds: prior.map((p) => p.entity_id), excludedDomains: prior.map((p) => p.email_domain), excludedEmails: prior.map((p) => p.email) }
-    // Due proposte nello stesso giro e nello stesso tetto giornaliero: rivendita delle guide
-    // italiane e guide di città estere su richiesta, alternate.
-    const resale = selectDistributionCandidates({ rows: rows.filter((r) => r.offer !== 'abroad'), limit: wanted * 4, cityOrder: settings.cityOrder, rotation: dayRotation(now), ...exclusions })
-    const abroad = settings.abroad ? selectAbroadCandidates({ rows: rows.filter((r) => r.offer === 'abroad'), limit: wanted * 4, ...exclusions }) : []
-    const pool = interleaveCandidates(resale, abroad)
     let packagesUnavailable = false
-    for (const candidate of pool) {
-      if (created >= wanted) break
-      const blocked = await blockedFor(admin, userId, candidate)
-      if (blocked) { skipped.push(`${candidate.name}: ${blocked}`); continue }
-      const info = extra.get(candidate.entity_id)
-      const isAbroad = info?.offer === 'abroad'
-      const abroadPlaces = isAbroad ? (info?.abroad || []).slice(0, 3) : []
-      const national = !isAbroad && Boolean(info?.national)
-      // Le guide dei posti in cui lavora (la principale per prima), o il catalogo per chi lavora in tutta Italia.
-      const guides = national || isAbroad ? [] : (info?.guides || []).filter((g) => g !== candidate.guide_slug).slice(0, 2)
-      const segment = info?.activities?.length ? segmentOfActivities(info.activities as Activity[]) : candidate.segment
-      const hook = await writeHook(ctx, { ...candidate, description: descriptions.get(candidate.entity_id) || null })
-      let offer: Offer = isAbroad ? 'abroad' : settings.packages && !packagesUnavailable && packagesFit(segment, candidate.language) ? 'packages' : 'resale'
+    const picked = await forEachNewContact(admin, userId, settings, profileState.ok, now, wanted, async (pick) => {
+      const { candidate, isAbroad, abroadPlaces, national, guides, segment } = pick
+      const hook = await writeHook(ctx, { ...candidate, description: pick.description })
+      let offer: Offer = pick.offer === 'packages' && packagesUnavailable ? 'resale' : pick.offer
       const insertOutreach = (chosen: Offer) => admin.from('distribution_outreach').insert({ user_id: userId, entity_id: candidate.entity_id, email: candidate.email,
         email_domain: emailDomain(candidate.email), guide_slug: candidate.guide_slug || null, ...(profileState.ok ? { guides, national } : {}),
         ...(chosen !== 'resale' ? { offer: chosen } : {}), ...(isAbroad ? { abroad: abroadPlaces } : {}), segment, language: candidate.language,
@@ -305,24 +330,68 @@ export async function prepareDistributionMessages(admin: Admin, ctx: AgentContex
         offer = 'resale'
         outreach = await insertOutreach(offer)
       }
+      if (outreach.error) {
+        if ((outreach.error as { code?: string }).code === '23505') return false
+        throw outreach.error
+      }
       const template = templateFor(offer, candidate.language, 1)
       const message = buildDistributionMessage({ step: 1, language: candidate.language, segment, guideSlug: candidate.guide_slug, hook, guides, national,
         offer, abroad: abroadPlaces }, template)
-      if (outreach.error) {
-        if ((outreach.error as { code?: string }).code === '23505') continue
-        throw outreach.error
-      }
       nameOf.set(outreach.data.id, candidate.name)
       const outputId = await insertMessage(admin, ctx, { ...outreach.data, name: candidate.name }, 1, message, settings.autopilot, template?.id || null)
       if (outputId) outputs.push(outputId)
       created++
-    }
+      return true
+    })
+    skipped = picked.skipped
   }
   if (outputs.length) await sendProposalsToTelegram(admin, userId, outputs).catch((e) => ctx.log(`Telegram: ${errorMessage(e, 'errore')}`))
   if (skipped.length) ctx.log(`Saltati: ${skipped.slice(0, 20).join('; ')}`)
   await weeklyDemandReport(admin, ctx, now, profileState).catch((e) => ctx.log(`Domanda per destinazione: ${errorMessage(e, 'errore')}`))
   return { created, followups, pending: outputs.length, skipped: skipped.length, autopilot: settings.autopilot,
     profiles: profileState.profiles, sites: profileState.sites }
+}
+
+// ——— Simulazione (Marketing → Email ai partner) ———
+
+export type SimulatedEmail = {
+  entity_id: string; name: string; email: string; type_code: string | null; country_code: string | null; website: string | null
+  guide_slug: string | null; guides: string[]; national: boolean; offer: Offer; segment: Segment; language: Language
+  tier: string; score: number; template_id: string | null; subject: string; body: string; sends: string
+}
+
+/**
+ * Chi riceverebbe i prossimi primi contatti e cosa leggerebbe, con le stesse regole e gli stessi
+ * testi dell'agente. Non scrive niente, non chiama il modello (la frase d'apertura su misura la
+ * scrive l'agente al momento) e non legge siti: usa i profili già salvati.
+ */
+export async function simulateDistribution(admin: Admin, userId: string, options: { limit?: number; now?: Date } = {}) {
+  const now = options.now || new Date()
+  const agent = await admin.from('office_agents').select('enabled,settings').eq('user_id', userId).eq('id', AGENT_ID).maybeSingle()
+  const settings = distributionSettings((agent.data?.settings || {}) as Record<string, unknown>)
+  const limit = Math.max(1, Math.min(MAX_DAILY_NEW * 3, Math.floor(options.limit || settings.dailyNew || DEFAULT_DAILY_NEW)))
+  // Profili dei partner: se la tabella non c'è, la selezione di prima (come l'agente).
+  const profilesOk = !(await admin.from('partner_profiles').select('entity_id').eq('user_id', userId).limit(1)).error
+  const templates = await loadActiveTemplates(admin, userId)
+  const emails: SimulatedEmail[] = []
+  const result = await forEachNewContact(admin, userId, settings, profilesOk, now, limit, async (pick) => {
+    const { candidate } = pick
+    const template = pick.offer === 'packages' ? templates.get(`packages:${candidate.language}:1`) || null : null
+    const message = buildDistributionMessage({ step: 1, language: candidate.language, segment: pick.segment, guideSlug: candidate.guide_slug,
+      hook: null, guides: pick.guides, national: pick.national, offer: pick.offer, abroad: pick.abroadPlaces }, template)
+    emails.push({ entity_id: candidate.entity_id, name: candidate.name, email: candidate.email, type_code: candidate.type_code,
+      country_code: candidate.country_code, website: candidate.website, guide_slug: candidate.guide_slug || null, guides: pick.guides,
+      national: pick.national, offer: pick.offer, segment: pick.segment, language: candidate.language, tier: candidate.tier,
+      score: candidate.score, template_id: template?.id || null, subject: message.subject, body: message.body,
+      sends: withinSendWindow(now, candidate.country_code) ? 'adesso (orario d’ufficio)' : 'al prossimo orario d’ufficio (lun-ven 9-17)' })
+    return true
+  })
+  return {
+    emails, skipped: result.skipped, pool: result.pool, rows: result.rows, limit,
+    agent: { enabled: agent.data ? agent.data.enabled === true : null, autopilot: settings.autopilot, daily_new: settings.dailyNew,
+      packages: settings.packages, foreign: settings.foreign, abroad: settings.abroad },
+    send_enabled: distributionSendEnabled(), profiles: profilesOk,
+  }
 }
 
 // ——— Decisione (clic nell'Ufficio o su Telegram) ———

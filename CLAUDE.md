@@ -77,6 +77,7 @@ Il giro automatico per chiudere accordi con i partner di Tourism Intelligence: l
 - **Versioni** (tabella `distribution_templates`, migration **`20261214110000_distribution_templates.sql`**, solo aggiunte, nel backup): salvare crea una versione nuova già attiva; al più una attiva per proposta, lingua e tappa; senza versione attiva vale lo standard. Ogni email ricorda la versione (`distribution_outreach_messages.template_id`). Una risposta conta per l'ultima email ricevuta (`summarizeTemplateStats`). API `GET|POST|PATCH /api/distribution/templates` (`requireWorkspaceOwner`, fuori dalla password dell'Ufficio).
 - **I promemoria rispondono all'oggetto della prima email davvero inviata** (`threadSubject`), anche se il testo è cambiato dopo.
 - Oggi si modificano solo i testi dei pacchetti; rivendita ed estero restano nel codice.
+- **Simulazione** (stessa pagina, «Simula il prossimo giro», `GET /api/distribution/simulation`, `simulateDistribution`): chi riceverebbe i prossimi primi contatti e l'email intera di ciascuno, più le aziende saltate col motivo e lo stato dell'agente. Stessa scelta dell'agente (`forEachNewContact`, una funzione sola per agente e simulazione), sola lettura: niente scritture, niente modello (manca la frase d'apertura su misura), niente siti letti. I pacchetti vanno a chi è tour operator, DMC o agenzia per le attività lette **o per il tipo dell'ente**. Test: `tests/distribution-simulation.unit.test.ts`.
 - Test: `tests/distribution-templates.unit.test.ts`.
 
 ## Fiere — più fiere, un ente, un tag per fiera (13/12/2026)

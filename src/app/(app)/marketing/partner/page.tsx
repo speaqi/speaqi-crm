@@ -20,6 +20,19 @@ type ReplyRow = {
   outreach_id: string; name: string; email: string; contact_id: string | null; language: string | null
   kind: string; at: string; subject: string | null; text: string | null; step: number; template_id: string | null
 }
+type SimEmail = {
+  entity_id: string; name: string; email: string; type_code: string | null; website: string | null; guide_slug: string | null
+  guides: string[]; national: boolean; offer: string; segment: string; language: string; tier: string; score: number
+  template_id: string | null; subject: string; body: string; sends: string
+}
+type Simulation = {
+  emails: SimEmail[]; skipped: string[]; pool: number; rows: number; limit: number; send_enabled: boolean; profiles: boolean
+  agent: { enabled: boolean | null; autopilot: boolean; daily_new: number; packages: boolean; foreign: boolean; abroad: boolean }
+}
+
+const OFFER_LABEL: Record<string, string> = { packages: 'Pacchetti', resale: 'Rivendita 20%', abroad: 'Guide estere' }
+const TYPE_LABEL: Record<string, string> = { tour_operator: 'Tour operator', dmc: 'DMC', travel_agency: 'Agenzia', ota: 'OTA', property_manager: 'Property manager' }
+
 type Payload = { templates: TemplateRow[]; stats: Record<string, VersionStats>; replies: ReplyRow[]; contacted: number; unavailable: boolean }
 
 const STEPS = [
@@ -54,6 +67,21 @@ export default function PartnerEmailsPage() {
   const [withHook, setWithHook] = useState(true)
   const [replyFilter, setReplyFilter] = useState<'all' | 'reply' | 'no'>('all')
   const [openReply, setOpenReply] = useState<string | null>(null)
+  const [sim, setSim] = useState<Simulation | null>(null)
+  const [simLoading, setSimLoading] = useState(false)
+  const [openSim, setOpenSim] = useState<string | null>(null)
+
+  async function simulate() {
+    setSimLoading(true)
+    try {
+      setSim(await apiFetch<Simulation>('/api/distribution/simulation'))
+      setOpenSim(null)
+    } catch (simError) {
+      showToast(simError instanceof Error ? simError.message : 'Simulazione non riuscita')
+    } finally {
+      setSimLoading(false)
+    }
+  }
   const bodyRef = useRef<HTMLTextAreaElement>(null)
 
   const load = useCallback(async () => {
@@ -183,6 +211,60 @@ export default function PartnerEmailsPage() {
         <div><strong>{totals.no}</strong><span>No / non ricontattare</span></div>
         <div><strong>{totals.bounced}</strong><span>Non recapitate</span></div>
         <div><strong>{totals.contacted ? `${Math.round((totals.interested / totals.contacted) * 100)}%` : '—'}</strong><span>Risposte utili</span></div>
+      </div>
+
+      <div className="dash-card">
+        <div className="pe-replies-head">
+          <div>
+            <h2 className="pe-h2">Simulazione: chi riceverebbe le prossime email</h2>
+            <p className="pe-hint">Stesse regole e stessi testi dell’agente, ma non parte niente e non si scrive niente. La frase d’apertura su misura la scrive l’agente al momento: qui non c’è.</p>
+          </div>
+          <button className="btn btn-primary" disabled={simLoading} onClick={simulate}>{simLoading ? 'Calcolo…' : sim ? 'Rifai la simulazione' : 'Simula il prossimo giro'}</button>
+        </div>
+        {sim && (
+          <>
+            <div className="pe-sim-status">
+              <span>Agente: <strong>{sim.agent.enabled === null ? 'non registrato' : sim.agent.enabled ? 'acceso' : 'spento'}</strong></span>
+              <span>Invio: <strong>{sim.send_enabled ? 'acceso' : 'spento'}</strong></span>
+              <span>Modo: <strong>{sim.agent.autopilot ? 'automatico' : 'pilota (approvi tu)'}</strong></span>
+              <span>Al giorno: <strong>{sim.agent.daily_new}</strong></span>
+              <span>Solo Italia: <strong>{sim.agent.foreign ? 'no' : 'sì'}</strong></span>
+              <span>Aziende candidate: <strong>{sim.rows}</strong></span>
+            </div>
+            {sim.emails.length === 0 ? (
+              <div className="pe-hint">Nessuna azienda pronta da scrivere con le regole di oggi{sim.skipped.length ? `: ${sim.skipped.length} saltate (sotto il motivo)` : ''}.</div>
+            ) : (
+              <ul className="pe-replies">
+                {sim.emails.map((e, i) => {
+                  const open = openSim === e.entity_id
+                  return (
+                    <li key={e.entity_id} className={open ? 'open' : ''}>
+                      <button className="pe-reply-row" onClick={() => setOpenSim(open ? null : e.entity_id)} aria-expanded={open}>
+                        <span className="pe-sim-n">{i + 1}</span>
+                        <span className={`pe-kind ${e.offer === 'packages' ? 'pe-kind-reply' : ''}`}>{OFFER_LABEL[e.offer] || e.offer}</span>
+                        <strong>{e.name}</strong>
+                        <span className="pe-meta">{TYPE_LABEL[e.type_code || ''] || e.type_code || '—'} · {e.national ? 'tutta Italia' : [e.guide_slug, ...e.guides].filter(Boolean).join(', ') || '—'} · {e.email}{e.language === 'en' ? ' · EN' : ''}</span>
+                      </button>
+                      {open && (
+                        <div className="pe-reply-body">
+                          <div className="pe-hint">Fascia {e.tier} · valore {e.score} · testo {e.template_id ? 'modificato' : 'standard'} · partirebbe {e.sends}{e.website ? <> · <a href={e.website} target="_blank" rel="noreferrer">sito</a></> : null}</div>
+                          <div className="pe-subject">{e.subject}</div>
+                          <pre className="pe-mail">{e.body}</pre>
+                        </div>
+                      )}
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+            {sim.skipped.length > 0 && (
+              <details className="pe-skipped">
+                <summary>{sim.skipped.length} aziende saltate e perché</summary>
+                <ul>{sim.skipped.slice(0, 100).map((s) => <li key={s}>{s}</li>)}</ul>
+              </details>
+            )}
+          </>
+        )}
       </div>
 
       <div className="dash-card pe-toolbar">
