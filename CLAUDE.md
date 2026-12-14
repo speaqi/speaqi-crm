@@ -70,6 +70,15 @@ Il giro automatico per chiudere accordi con i partner di Tourism Intelligence: l
 - Da fare: preventivo del pacchetto pagato (bonifico o carta) → lotto di codici prepagati creato da solo su Speaqi (oggi «Segna pagato» a mano nella dashboard Speaqi).
 - Test: `tests/guide-packages.unit.test.ts`.
 
+### Email ai partner: testi modificabili e risposte (14/12/2026)
+
+- **Pagina** Marketing → **🤝 Email ai partner** (`/marketing/partner`, solo titolare, in `SUPER_ADMIN_PATHS`): le tre email dei pacchetti (it/en) da modificare, anteprima con un esempio, segnaposto a un clic, versioni con i loro numeri (inviate, risposte, interessati, no, non recapitate, tasso), e «Cosa rispondono»: le ultime 50 risposte con il testo, la tappa e la versione che le ha prodotte.
+- **Modelli** (`src/lib/office/distribution-templates.ts`, puro e testato): il testo standard dei pacchetti sta qui, con segnaposto (`{{guida}}`, `{{guide_online}}`, `{{link}}`, `{{prezzo_pubblico}}`, `{{apertura}}`, `{{opt_out}}`, `{{firma}}`…); `buildPackagesMessage` lo rende, quindi standard e testo modificato passano dallo stesso codice. `validateTemplate` rifiuta cifre in euro o percentuali scritte a mano (i prezzi all'ingrosso si dicono al telefono), link fuori da speaqi.com, testi senza `{{firma}}` e prime due email senza `{{opt_out}}`.
+- **Versioni** (tabella `distribution_templates`, migration **`20261214110000_distribution_templates.sql`**, solo aggiunte, nel backup): salvare crea una versione nuova già attiva; al più una attiva per proposta, lingua e tappa; senza versione attiva vale lo standard. Ogni email ricorda la versione (`distribution_outreach_messages.template_id`). Una risposta conta per l'ultima email ricevuta (`summarizeTemplateStats`). API `GET|POST|PATCH /api/distribution/templates` (`requireWorkspaceOwner`, fuori dalla password dell'Ufficio).
+- **I promemoria rispondono all'oggetto della prima email davvero inviata** (`threadSubject`), anche se il testo è cambiato dopo.
+- Oggi si modificano solo i testi dei pacchetti; rivendita ed estero restano nel codice.
+- Test: `tests/distribution-templates.unit.test.ts`.
+
 ## Fiere — più fiere, un ente, un tag per fiera (13/12/2026)
 
 - **Fiere in elenco** (`TRADE_FAIRS`, `src/lib/trade-fair.ts`): TTG 2026, **BIT Milano 2027**, **FITUR Madrid 2027**, **ITB Berlino 2027**, **BMT Napoli 2026**. Il «tag» è la fiera: `trade_fair_exhibitors.fair`. Un'azienda in due fiere è **un solo ente** (`entity_id`, Tourism Intelligence) con **due righe**, una per fiera (stato, note, richiami restano per fiera). Il filtro «Fiera» della directory (`/tourism`) legge già `entity_id`.

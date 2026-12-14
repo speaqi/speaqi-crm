@@ -59,6 +59,7 @@ const DEFAULT_TABLES = [
   'office_budget_ledger',
   'office_agent_daily_quotas',
   'distribution_outreach',
+  'distribution_templates',
   'distribution_outreach_messages',
   'partner_profiles',
   'tourism_taxonomy',

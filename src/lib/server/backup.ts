@@ -73,6 +73,7 @@ export const BACKUP_TABLES = [
   'office_budget_ledger',
   'office_agent_daily_quotas',
   'distribution_outreach',
+  'distribution_templates',
   'distribution_outreach_messages',
   'partner_profiles',
   // Tourism Intelligence: l'elenco delle aziende turistiche e cio che si e' trovato.

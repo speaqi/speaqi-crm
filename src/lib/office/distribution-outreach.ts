@@ -7,6 +7,7 @@ import { guideLabel } from '../tourism-distribution'
 import { EMAIL_SENDER_NAME } from '../email-ai-framework'
 import { ABROAD_REGIONS } from './partner-profile'
 import { GUIDE_RETAIL_PRICE_CENTS, formatEuroCents } from '../guide-packages'
+import { defaultTemplate, renderTemplate, type EmailTemplate, type TemplateVars } from './distribution-templates'
 
 export const DISTRIBUTION_STEPS = 3
 /** Giorni lavorativi fra una tappa e la successiva: la 2 dopo 4, la 3 dopo altri 6. */
@@ -283,6 +284,8 @@ export type MessageInput = {
   offer?: Offer
   /** Le destinazioni estere che nominano (nomi italiani), per dire di quali città parliamo. */
   abroad?: readonly string[]
+  /** Oggetto della prima email già inviata: i promemoria rispondono a quello. */
+  threadSubject?: string | null
 }
 
 export type Offer = 'resale' | 'abroad' | 'packages'
@@ -337,9 +340,16 @@ function guidesLine(input: MessageInput) {
  * Le tre email della sequenza. Le cifre (20%) e i link sono solo questi: sono le condizioni
  * del programma partner B2B (accordo standard del 31/10/2026) e le pagine delle guide.
  */
-export function buildDistributionMessage(input: MessageInput): { subject: string; body: string } {
+export function buildDistributionMessage(input: MessageInput, template?: EmailTemplate | null): { subject: string; body: string } {
+  const message = buildOfferMessage(input, template)
+  // I promemoria stanno nel thread della prima email: «Re:» col suo oggetto, anche se il testo è cambiato dopo.
+  if (input.step > 1 && input.threadSubject) return { ...message, subject: `Re: ${input.threadSubject.replace(/^(re:\s*)+/i, '')}` }
+  return message
+}
+
+function buildOfferMessage(input: MessageInput, template?: EmailTemplate | null): { subject: string; body: string } {
   if (input.offer === 'abroad') return buildAbroadMessage(input)
-  if (input.offer === 'packages') return buildPackagesMessage(input)
+  if (input.offer === 'packages') return buildPackagesMessage(input, template)
   const g = guidesLine(input)
   const audience = AUDIENCE[input.language][input.segment]
   const hook = input.hook ? `${input.hook.trim()}\n\n` : ''
@@ -391,57 +401,31 @@ export function buildDistributionMessage(input: MessageInput): { subject: string
 
 /**
  * Pacchetti di guide per tour operator, DMC e agenzie: le comprano in anticipo, un codice per
- * cliente, e le danno con il viaggio. L'email dice il prezzo al pubblico e «a una frazione»:
- * i prezzi all'ingrosso (`guide-packages.ts`) si dicono al telefono e nel preventivo.
- * Chiede quante persone e un numero di telefono: il seguito è una chiamata.
+ * cliente, e le danno con il viaggio. Il testo è un modello con segnaposto
+ * (`distribution-templates.ts`): quello standard sta lì, quello modificato arriva dal CRM
+ * (Marketing → Email ai partner) come `template`. I prezzi all'ingrosso non ci sono mai.
  */
-function buildPackagesMessage(input: MessageInput): { subject: string; body: string } {
+function buildPackagesMessage(input: MessageInput, template?: EmailTemplate | null): { subject: string; body: string } {
   const g = guidesLine(input)
-  const hook = input.hook ? `${input.hook.trim()}\n\n` : ''
-  const retail = formatEuroCents(GUIDE_RETAIL_PRICE_CENTS)
   const plural = g.short.startsWith('le ') || g.short.startsWith('the guides')
-  if (input.language === 'it') {
-    const subject = `${plural ? 'Le guide' : 'La guida'} ${g.subjectCity} per i vostri clienti, a prezzo da operatore`
-    if (input.step === 1) return { subject, body: [
-      `Buongiorno,\nsono ${EMAIL_SENDER_NAME}, fondatore di Speaqi.`,
-      `${hook}Con Speaqi Guides pubblichiamo guide digitali delle città: mappa, itinerari e racconti audio e video dei luoghi, in più lingue, da aprire sul telefono senza installare niente. ${g.live}`,
-      `Al pubblico una guida costa ${retail}. A tour operator, DMC e agenzie la diamo a pacchetti, a una frazione di quel prezzo:\n- comprate le guide che vi servono, con un codice per ogni cliente;\n- le date insieme al viaggio o le inserite nei vostri pacchetti, come servizio vostro;\n- il cliente apre la guida dal telefono e la usa per tutto il soggiorno.`,
-      'Se le interessa, mi dica per quante persone all’anno vi servirebbero e le preparo la proposta. Se preferisce, mi lasci un numero e la chiamo io.',
-      OPT_OUT.it, signature('it'),
-    ].join('\n\n') }
-    if (input.step === 2) return { subject: `Re: ${subject}`, body: [
-      'Buongiorno,',
-      `riprendo in breve la mia email dei giorni scorsi: ${g.short} (${g.link}) a pacchetti per i vostri clienti, a una frazione dei ${retail} del prezzo al pubblico.`,
-      'Per quante persone all’anno vi servirebbero? Con un numero di telefono la chiamo io, bastano cinque minuti.',
-      OPT_OUT.it, signature('it'),
-    ].join('\n\n') }
-    return { subject: `Re: ${subject}`, body: [
-      'Buongiorno,',
-      `è l’ultima volta che le scrivo su questo. Se in futuro vorrete dare ai vostri clienti ${g.short} e quelle delle altre città, a prezzo da operatore, mi basta una risposta a questa email.`,
-      'Grazie dell’attenzione e buon lavoro.',
-      signature('it'),
-    ].join('\n\n') }
+  const vars: TemplateVars = {
+    apertura: input.hook?.trim() || '',
+    guida: g.short,
+    Guida: g.short.charAt(0).toUpperCase() + g.short.slice(1),
+    guide_online: g.live,
+    link: g.link,
+    citta: g.subjectCity,
+    prezzo_pubblico: formatEuroCents(GUIDE_RETAIL_PRICE_CENTS),
+    mittente: EMAIL_SENDER_NAME,
+    opt_out: OPT_OUT[input.language],
+    firma: signature(input.language),
+    le_guide: plural ? (input.language === 'it' ? 'le guide' : 'the guides') : (input.language === 'it' ? 'la guida' : 'the guide'),
   }
-  const subject = `${g.subjectCity} city ${plural ? 'guides' : 'guide'} for your customers, at trade prices`
-  if (input.step === 1) return { subject, body: [
-    `Hello,\nI’m ${EMAIL_SENDER_NAME}, founder of Speaqi.`,
-    `${hook}Speaqi Guides publishes digital city guides: a map, itineraries and audio and video stories of each place, in several languages, opened on the phone with nothing to install. ${g.live}`,
-    `A guide costs ${retail} to the public. To tour operators, DMCs and agencies we sell them in packs, at a fraction of that price:\n- you buy the guides you need, with one code per customer;\n- you give them with the trip or include them in your packages, as your own service;\n- your customers open the guide on their phone and use it throughout their stay.`,
-    'If you are interested, tell me roughly how many travellers a year and I will prepare a proposal. Or leave me a phone number and I will call you.',
-    OPT_OUT.en, signature('en'),
-  ].join('\n\n') }
-  if (input.step === 2) return { subject: `Re: ${subject}`, body: [
-    'Hello,',
-    `just a short follow-up on my email from the past days: ${g.short} (${g.link}) in packs for your customers, at a fraction of the ${retail} public price.`,
-    'Roughly how many travellers a year would you need them for? With a phone number I can call you, five minutes are enough.',
-    OPT_OUT.en, signature('en'),
-  ].join('\n\n') }
-  return { subject: `Re: ${subject}`, body: [
-    'Hello,',
-    `this is the last time I write about this. If one day you would like to give your customers ${g.short} and those of other cities at trade prices, a reply to this email is all it takes.`,
-    'Thank you for your time and all the best.',
-    signature('en'),
-  ].join('\n\n') }
+  const chosen = template || defaultTemplate('packages', input.language, input.step)
+  const message = renderTemplate(chosen, vars)
+  // Senza l'oggetto della prima email inviata, il promemoria prende quello del testo standard.
+  if (input.step > 1 && !message.subject) message.subject = `Re: ${renderTemplate(defaultTemplate('packages', input.language, 1), vars).subject}`
+  return message
 }
 
 /**

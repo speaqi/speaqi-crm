@@ -15,6 +15,7 @@ const PAGE_TITLES: Record<string, string> = {
   '/leadocean': '◎ Esplora LeadOcean',
   '/marketing': '✉️ Marketing',
   '/marketing/idee': '💡 Idee per le guide',
+  '/marketing/partner': '🤝 Email ai partner',
   '/personali': '🗂️ Personali',
   '/kanban': '🔀 Pipeline',
   '/preventivi': '💶 Preventivi',

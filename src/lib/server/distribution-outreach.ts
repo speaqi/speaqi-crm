@@ -134,10 +134,11 @@ async function writeHook(ctx: AgentContext, candidate: DistributionCandidate & {
 }
 
 async function insertMessage(admin: Admin, ctx: AgentContext, outreach: Pick<OutreachRow, 'id' | 'user_id' | 'email'> & { name: string },
-  step: number, message: { subject: string; body: string }, autopilot: boolean): Promise<string | null> {
+  step: number, message: { subject: string; body: string }, autopilot: boolean, templateId: string | null = null): Promise<string | null> {
   const now = new Date().toISOString()
   const inserted = await admin.from('distribution_outreach_messages').insert({ user_id: outreach.user_id, outreach_id: outreach.id, step,
-    subject: message.subject, body_text: message.body, status: autopilot ? 'approved' : 'pending', approved_at: autopilot ? now : null })
+    subject: message.subject, body_text: message.body, status: autopilot ? 'approved' : 'pending', approved_at: autopilot ? now : null,
+    ...(templateId ? { template_id: templateId } : {}) })
     .select('id').single()
   if (inserted.error) {
     if ((inserted.error as { code?: string }).code === '23505') return null
@@ -152,6 +153,18 @@ async function insertMessage(admin: Admin, ctx: AgentContext, outreach: Pick<Out
     target_table: 'distribution_outreach_messages', target_id: messageId })
   checked(await admin.from('distribution_outreach_messages').update({ output_id: outputId }).eq('id', messageId))
   return outputId
+}
+
+type ActiveTemplate = { id: string; subject: string | null; body: string }
+
+/**
+ * I testi modificati dal CRM (Marketing → Email ai partner), uno per proposta, lingua e tappa.
+ * Senza la tabella (migration non applicata) o senza versioni attive vale il testo standard.
+ */
+export async function loadActiveTemplates(admin: Admin, userId: string): Promise<Map<string, ActiveTemplate>> {
+  const result = await admin.from('distribution_templates').select('id,offer,language,step,subject,body').eq('user_id', userId).eq('active', true)
+  if (result.error) return new Map()
+  return new Map((result.data || []).map((t: any) => [`${t.offer}:${t.language}:${t.step}`, { id: t.id, subject: t.subject, body: t.body }]))
 }
 
 type ProfileState = { ok: boolean; profiles: number | null; sites: { read: number; found: number; emails: number; errors: number } | null; error?: string }
@@ -218,16 +231,26 @@ export async function prepareDistributionMessages(admin: Admin, ctx: AgentContex
   let followups = 0
   const nameOf = new Map<string, string>()
   const profileState = await prepareProfiles(admin, ctx, settings, now)
+  const templates = await loadActiveTemplates(admin, userId)
+  const templateFor = (offer: Offer, language: Language, step: number) => (offer === 'packages' ? templates.get(`packages:${language}:${step}`) || null : null)
 
   // 1. Promemoria dovuti: tappa precedente inviata, nessuna risposta, nessun messaggio già pronto.
   const due = checked(await admin.from('distribution_outreach').select('*, entity:tourism_entities(name)').eq('user_id', userId)
     .eq('status', 'active').gte('step', 1).lt('step', DISTRIBUTION_STEPS).lte('next_due_at', now.toISOString()).limit(100)) as Array<OutreachRow & { entity: { name: string } | null }>
+  const firstSubjects = new Map<string, string>()
+  if (due?.length) {
+    const firsts = checked(await admin.from('distribution_outreach_messages').select('outreach_id,subject').eq('step', 1)
+      .in('outreach_id', due.map((r) => r.id))) as Array<{ outreach_id: string; subject: string }>
+    for (const f of firsts || []) firstSubjects.set(f.outreach_id, f.subject)
+  }
   for (const row of due || []) {
     const step = row.step + 1
+    const offer: Offer = row.offer || 'resale'
+    const template = templateFor(offer, row.language, step)
     const message = buildDistributionMessage({ step, language: row.language, segment: row.segment, guideSlug: row.guide_slug || 'roma',
-      guides: row.guides || [], national: Boolean(row.national), offer: row.offer || 'resale', abroad: row.abroad || [] })
+      guides: row.guides || [], national: Boolean(row.national), offer, abroad: row.abroad || [], threadSubject: firstSubjects.get(row.id) || null }, template)
     const name = row.entity?.name || row.email
-    const outputId = await insertMessage(admin, ctx, { ...row, name }, step, message, settings.autopilot)
+    const outputId = await insertMessage(admin, ctx, { ...row, name }, step, message, settings.autopilot, template?.id || null)
     if (outputId) outputs.push(outputId)
     // Il promemoria è pronto: la prossima scadenza la scrive l'invio.
     checked(await admin.from('distribution_outreach').update({ next_due_at: null, updated_at: now.toISOString() }).eq('id', row.id))
@@ -282,14 +305,15 @@ export async function prepareDistributionMessages(admin: Admin, ctx: AgentContex
         offer = 'resale'
         outreach = await insertOutreach(offer)
       }
+      const template = templateFor(offer, candidate.language, 1)
       const message = buildDistributionMessage({ step: 1, language: candidate.language, segment, guideSlug: candidate.guide_slug, hook, guides, national,
-        offer, abroad: abroadPlaces })
+        offer, abroad: abroadPlaces }, template)
       if (outreach.error) {
         if ((outreach.error as { code?: string }).code === '23505') continue
         throw outreach.error
       }
       nameOf.set(outreach.data.id, candidate.name)
-      const outputId = await insertMessage(admin, ctx, { ...outreach.data, name: candidate.name }, 1, message, settings.autopilot)
+      const outputId = await insertMessage(admin, ctx, { ...outreach.data, name: candidate.name }, 1, message, settings.autopilot, template?.id || null)
       if (outputId) outputs.push(outputId)
       created++
     }
