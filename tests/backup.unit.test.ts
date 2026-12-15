@@ -86,3 +86,13 @@ test('un errore di PostgREST si legge, non e\' piu\' [object Object]', () => {
   assert.equal(backupErrorText({ code: '57014', message: 'canceling statement due to statement timeout' }), '57014 · canceling statement due to statement timeout')
   assert.equal(backupErrorText(new Error('boom')), 'boom')
 })
+
+test('una tabella mancante non blocca la rotazione dei backup', async () => {
+  const { isMissingTableError, backupKeepCount } = await import('../src/lib/server/backup')
+  assert.equal(isMissingTableError({ code: '42P01', message: 'relation "x" does not exist' }), true)
+  assert.equal(isMissingTableError({ code: 'PGRST205', message: "Could not find the table 'public.x'" }), true)
+  assert.equal(isMissingTableError({ code: '57014', message: 'statement timeout' }), false)
+  assert.equal(backupKeepCount(undefined), 7)
+  assert.equal(backupKeepCount('3'), 3)
+  assert.equal(backupKeepCount('0'), 7)
+})

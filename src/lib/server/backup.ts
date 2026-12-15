@@ -193,6 +193,19 @@ export function backupErrorText(error: unknown) {
   return String(error)
 }
 
+/** Una tabella che non esiste ancora (migration non applicata) non rende il backup rotto. */
+export function isMissingTableError(error: unknown) {
+  const code = (error as { code?: unknown } | null)?.code
+  const text = backupErrorText(error)
+  return code === '42P01' || code === 'PGRST205' || /does not exist|Could not find the table/i.test(text)
+}
+
+/** Quanti backup tenere nel bucket di Supabase (default 7: lo spazio del piano Free e' 1 GB). */
+export function backupKeepCount(value = process.env.BACKUP_KEEP) {
+  const n = Number(value)
+  return Number.isInteger(n) && n >= 1 && n <= 60 ? n : 7
+}
+
 const isTransient = (error: unknown) => {
   const code = (error as { code?: unknown } | null)?.code
   const text = backupErrorText(error)
@@ -273,7 +286,7 @@ export async function runDatabaseBackup(
   supabase: any,
   options?: { keep?: number; email?: string | null; sendEmail?: boolean }
 ): Promise<BackupResult> {
-  const keep = options?.keep ?? 30
+  const keep = options?.keep ?? backupKeepCount()
   const now = new Date()
   const stamp = `${now.toISOString().slice(0, 10)}_${String(now.getUTCHours()).padStart(2, '0')}${String(now.getUTCMinutes()).padStart(2, '0')}`
   const file = `speaqi-backup_${stamp}.json.gz`
@@ -288,7 +301,9 @@ export async function runDatabaseBackup(
       ;(dump.tables as Record<string, unknown>)[table] = rows
       tables[table] = { rows: rows.length }
     } catch (error) {
-      failed += 1
+      // Una tabella non ancora creata non deve bloccare la rotazione: prima il
+      // backup "rotto" a ogni giro non cancellava mai i vecchi e il bucket cresceva.
+      if (!isMissingTableError(error)) failed += 1
       tables[table] = { error: backupErrorText(error) }
     }
   }
