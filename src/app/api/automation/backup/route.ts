@@ -16,20 +16,39 @@ export async function POST(request: NextRequest) {
   try {
     const body = await request.json().catch(() => ({}))
     const keep = Number.isFinite(Number(body.keep)) ? Number(body.keep) : undefined
-    const result = await runDatabaseBackup(createServiceRoleClient(), {
+    const admin = createServiceRoleClient()
+    const result = await runDatabaseBackup(admin, {
       keep,
       email: typeof body.email === 'string' ? body.email : undefined,
       // send_email:false serve per verificare dump e Storage senza spedire nulla.
       sendEmail: body.send_email === false ? false : undefined,
     })
 
+    // Dopo il backup: lo storico di Tourism Intelligence oltre 30 giorni si toglie.
+    // Non e' nel backup e da solo riempiva il database del piano Free (0,5 GB).
+    const revisions = await pruneTourismRevisions(admin)
+
     // Storage, R2 o email falliti, o nessuna copia fuori da Supabase, non sono un successo.
     const degraded = backupDegraded(result)
 
     // r2 subito dopo ok: e' la riga che si cerca, e la risposta e lunga (una voce per tabella).
     const { r2, ...rest } = result
-    return Response.json({ ok: !degraded, r2, ...rest }, { status: degraded ? 500 : 200 })
+    return Response.json({ ok: !degraded, r2, revisions, ...rest }, { status: degraded ? 500 : 200 })
   } catch (error) {
     return Response.json({ error: errorMessage(error, 'Backup non riuscito') }, { status: 500 })
+  }
+}
+
+/** Toglie le revisioni di Tourism Intelligence piu' vecchie di 30 giorni. Non fa mai fallire il backup. */
+async function pruneTourismRevisions(admin: ReturnType<typeof createServiceRoleClient>) {
+  const before = new Date(Date.now() - 30 * 86_400_000).toISOString()
+  try {
+    const { error, count } = await admin
+      .from('tourism_revisions')
+      .delete({ count: 'exact' })
+      .lt('created_at', before)
+    return error ? `errore: ${error.message}` : count ?? 0
+  } catch (error) {
+    return `errore: ${errorMessage(error, 'pulizia non riuscita')}`
   }
 }

@@ -129,6 +129,8 @@ Il giro automatico per chiudere accordi con i partner di Tourism Intelligence: l
 
 `fetchAllRows` (`src/lib/server/backup.ts`) pagina per `id` (o per la chiave primaria delle tabelle senza `id` in `KEYSET_TABLES_WITHOUT_ID`) invece che con OFFSET: le ultime pagine dei 60 mila contatti superavano lo statement timeout (57014) e il backup falliva ogni notte con «tabella contacts non salvata ([object Object])». Errori transitori riprovati due volte; `backupErrorText` legge anche un PostgrestError.
 
+**Spazio (15/12/2026)**: una tabella non ancora migrata (`isMissingTableError`) non blocca piu' la rotazione del bucket `backups` (prima il bucket cresceva ogni notte fino a riempire 1 GB); tenuti `BACKUP_KEEP` (default 7). Dopo ogni backup notturno si tolgono le righe di `tourism_revisions` piu' vecchie di 30 giorni (non sono nel backup, erano 119 MB su 500).
+
 ## Ufficio — sala di controllo delle città (12/11/2026)
 
 - **La vista di partenza di `/ufficio` è «Città»**, non più il 3D (`ProductionBoard`, `src/components/office/`): una riga per città di StudioMap, otto fasi (Luoghi, Testi, Temi, Presentazione, Itinerari, Controlli, Su Speaqi, Online) e la prima cosa che manca. In testa: città, online, online con arretrati, in produzione, luoghi, stima per scrivere temi e presentazioni mancanti, credito OpenRouter di StudioMap. La riga si apre: stato di ogni fase, «Apri in StudioMap ↗» sulla sezione giusta (`/?map=<slug>&view=…`), e «Fallo fare al Direttore» dove il Direttore ha già un ordine (oggi solo Controlli → «Controlla la mappa di X»).
