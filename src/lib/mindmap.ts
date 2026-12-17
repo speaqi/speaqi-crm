@@ -21,7 +21,20 @@ export type MindNode = {
   color: string | null
   /** Ordine fra fratelli. */
   order: number
+  /** Attività del To Do (`tasks` standalone) collegate a questa voce. */
+  taskIds: string[]
 }
+
+/** Un'attività del To Do come la legge la mappa. */
+export type MindTask = {
+  id: string
+  title: string
+  due_date: string | null
+  status: string
+  area?: string | null
+}
+
+export const MAX_TASK_LINKS = 20
 
 export const MIND_STATUSES: { value: MindStatus; label: string }[] = [
   { value: 'todo', label: 'Da fare' },
@@ -103,7 +116,7 @@ const SEED_TREE: Seed[] = [
 ]
 
 export function seedMindmap(): MindNode[] {
-  const nodes: MindNode[] = [{ id: MIND_ROOT_ID, parentId: null, title: 'Le mie attività', note: '', status: 'doing', due: null, color: null, order: 0 }]
+  const nodes: MindNode[] = [{ id: MIND_ROOT_ID, parentId: null, title: 'Le mie attività', note: '', status: 'doing', due: null, color: null, order: 0, taskIds: [] }]
   const walk = (list: Seed[], parentId: string, depth: number) => {
     list.forEach((seed, index) => {
       nodes.push({
@@ -115,6 +128,7 @@ export function seedMindmap(): MindNode[] {
         due: seed.due || null,
         color: depth === 1 ? BRANCH_COLORS[index % BRANCH_COLORS.length] : null,
         order: index,
+        taskIds: [],
       })
       if (seed.children) walk(seed.children, seed.id, depth + 1)
     })
@@ -133,6 +147,7 @@ export function isValidDay(value: unknown): value is string {
 
 const ID_PATTERN = /^[a-z0-9-]{1,64}$/i
 const COLOR_PATTERN = /^#[0-9a-f]{6}$/i
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 /**
  * Valida un documento arrivato dal browser. Tiene solo i nodi raggiungibili
@@ -159,6 +174,9 @@ export function normalizeMindmap(input: unknown): { nodes: MindNode[] } | { erro
       due: isValidDay(r.due) ? r.due : null,
       color: typeof r.color === 'string' && COLOR_PATTERN.test(r.color) ? r.color : null,
       order: Number.isFinite(Number(r.order)) ? Number(r.order) : 0,
+      taskIds: Array.isArray(r.taskIds)
+        ? [...new Set(r.taskIds.filter((t): t is string => typeof t === 'string' && UUID_PATTERN.test(t)))].slice(0, MAX_TASK_LINKS)
+        : [],
     })
   }
   if (!byId.has(MIND_ROOT_ID)) return { error: 'Manca la voce centrale' }
@@ -221,4 +239,114 @@ export function upcoming(nodes: MindNode[], today: string, limit = 12) {
 
 export function newNodeId(): string {
   return `n-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+}
+
+/** Giorno AAAA-MM-GG di una scadenza (data o istante), nel fuso di Roma. */
+export function dayOf(value: string | null | undefined): string | null {
+  if (!value) return null
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return null
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome' }).format(date)
+}
+
+export type TodoItem = {
+  key: string
+  kind: 'node' | 'task'
+  id: string
+  title: string
+  due: string | null
+  done: boolean
+  /** Voce della mappa a cui appartiene (per un'attività del To Do: la voce che la collega). */
+  nodeId: string | null
+  bucket: TodoBucket
+}
+
+export type TodoBucket = 'overdue' | 'today' | 'week' | 'later' | 'undated' | 'done'
+
+export const TODO_BUCKETS: { key: TodoBucket; label: string }[] = [
+  { key: 'overdue', label: 'Scadute' },
+  { key: 'today', label: 'Oggi' },
+  { key: 'week', label: 'Prossimi 7 giorni' },
+  { key: 'later', label: 'Più avanti' },
+  { key: 'undated', label: 'Senza scadenza' },
+  { key: 'done', label: 'Fatte' },
+]
+
+function addDays(day: string, days: number) {
+  const [y, m, d] = day.split('-').map(Number)
+  return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10)
+}
+
+export function bucketOf(due: string | null, done: boolean, today: string): TodoBucket {
+  if (done) return 'done'
+  if (!due) return 'undated'
+  if (due < today) return 'overdue'
+  if (due === today) return 'today'
+  if (due <= addDays(today, 7)) return 'week'
+  return 'later'
+}
+
+/**
+ * Tutte le cose da fare: le voci della mappa che sono un lavoro (senza sotto-voci,
+ * o con una scadenza) e le attività del To Do. Con `onlyLinked` restano solo
+ * quelle del To Do collegate a una voce. Ordinate per scadenza, senza data in fondo.
+ */
+export function todoItems(
+  nodes: MindNode[],
+  tasks: MindTask[],
+  today: string,
+  options: { onlyLinked?: boolean; includeDone?: boolean } = {},
+): TodoItem[] {
+  const hasKids = new Set(nodes.map((n) => n.parentId).filter((id): id is string => Boolean(id)))
+  const linkedBy = new Map<string, string>()
+  for (const n of nodes) for (const taskId of n.taskIds || []) if (!linkedBy.has(taskId)) linkedBy.set(taskId, n.id)
+
+  const items: TodoItem[] = []
+  for (const n of nodes) {
+    if (n.id === MIND_ROOT_ID) continue
+    if (hasKids.has(n.id) && !n.due) continue
+    const done = n.status === 'done'
+    items.push({ key: `node:${n.id}`, kind: 'node', id: n.id, title: n.title, due: n.due, done, nodeId: n.id, bucket: bucketOf(n.due, done, today) })
+  }
+  for (const t of tasks) {
+    const nodeId = linkedBy.get(t.id) || null
+    if (options.onlyLinked && !nodeId) continue
+    const done = t.status === 'done'
+    const due = dayOf(t.due_date)
+    items.push({ key: `task:${t.id}`, kind: 'task', id: t.id, title: t.title || 'Senza titolo', due, done, nodeId, bucket: bucketOf(due, done, today) })
+  }
+  return items
+    .filter((item) => options.includeDone || !item.done)
+    .sort((a, b) => {
+      if (a.done !== b.done) return a.done ? 1 : -1
+      if (a.due && b.due && a.due !== b.due) return a.due < b.due ? -1 : 1
+      if (a.due && !b.due) return -1
+      if (!a.due && b.due) return 1
+      return a.title.localeCompare(b.title, 'it')
+    })
+}
+
+/**
+ * Sposta una voce (con le sue sotto-voci) sotto un altro genitore, in fondo.
+ * null se non si può: radice, genitore che non c'è, dentro se stessa o un suo discendente,
+ * o genitore già quello di adesso. Un ramo principale ha un colore; sotto la radice
+ * lo prende, scendendo più in basso lo lascia (prende quello del nuovo ramo).
+ */
+export function moveNode(nodes: MindNode[], id: string, newParentId: string): MindNode[] | null {
+  const node = nodes.find((n) => n.id === id)
+  if (!node || id === MIND_ROOT_ID || !nodes.some((n) => n.id === newParentId)) return null
+  if (node.parentId === newParentId || subtreeIds(nodes, id).has(newParentId)) return null
+  const siblings = childrenOf(nodes, newParentId).filter((n) => n.id !== id)
+  const order = siblings.length ? Math.max(...siblings.map((s) => s.order)) + 1 : 0
+  const color = newParentId === MIND_ROOT_ID
+    ? node.color || BRANCH_COLORS[siblings.length % BRANCH_COLORS.length]
+    : null
+  return nodes.map((n) => (n.id === id ? { ...n, parentId: newParentId, order, color } : n))
+}
+
+/** Pila di annullamento: istantanee dei nodi, al massimo `limit`. */
+export function pushHistory<T>(stack: T[], entry: T, limit = 50): T[] {
+  const next = [...stack, entry]
+  return next.length > limit ? next.slice(next.length - limit) : next
 }
