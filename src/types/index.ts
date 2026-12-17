@@ -102,7 +102,7 @@ export interface ActivityWithContact extends Activity {
   contact?: ActivityContactSnapshot | null
 }
 
-export type TodoArea = 'speaqi' | 'personale' | 'altro'
+export type TodoArea = 'speaqi' | 'twobuttons' | 'personale' | 'altro'
 
 export type TodoProgressState = 'todo' | 'in_progress' | 'blocked' | 'done'
 

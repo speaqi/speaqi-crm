@@ -42,7 +42,7 @@ export type TodoVoiceAction =
       boardColumnId: string | null
     }
 
-const AREAS: TodoArea[] = ['speaqi', 'personale', 'altro']
+const AREAS: TodoArea[] = ['speaqi', 'twobuttons', 'personale', 'altro']
 const PROGRESS_STATES: TodoProgressState[] = ['todo', 'in_progress', 'blocked', 'done']
 const PRIORITIES = ['low', 'medium', 'high'] as const
 
@@ -292,7 +292,7 @@ const ACTION_SCHEMA = {
           op: { type: 'string', enum: ['create', 'update'] },
           task_id: { type: ['string', 'null'] },
           title: { type: ['string', 'null'] },
-          area: { type: ['string', 'null'], enum: ['speaqi', 'personale', 'altro', null] },
+          area: { type: ['string', 'null'], enum: ['speaqi', 'twobuttons', 'personale', 'altro', null] },
           priority: { type: ['string', 'null'], enum: ['low', 'medium', 'high', null] },
           due_date: { type: ['string', 'null'] },
           progress_state: {
@@ -334,7 +334,7 @@ const SYSTEM_PROMPT = [
   '"ci sto lavorando / ho iniziato / sono a metà" → update con progress_state=in_progress e, se lo dice, progress_percent.',
   '"sono fermo / aspetto che / dipende da" → update con progress_state=blocked.',
   'Le date: due_date in formato AAAA-MM-GG, calcolata rispetto alla data corrente fornita. Senza indicazione, lascia null.',
-  'Aree: speaqi = lavoro sul CRM e sul progetto Speaqi; personale = fuori dal lavoro; altro = altri progetti di lavoro.',
+  'Aree: speaqi = lavoro sul CRM e sul progetto Speaqi; twobuttons = Two Buttons, siti web e programmazione social; personale = fuori dal lavoro; altro = altri progetti di lavoro.',
   'priority=high solo se chi parla dice che è urgente o prioritario.',
   'note: solo il dettaglio detto a voce che non sta nel titolo. Non ripetere il titolo.',
   'Non inventare attività che non sono state dette. Se il messaggio non contiene niente da scrivere, restituisci una lista vuota.',

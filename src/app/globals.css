@@ -6554,6 +6554,7 @@ textarea.form-input::placeholder { color: var(--text3); }
 .todo-chip.active { background: var(--accent); border-color: var(--accent); color: #fff; }
 .todo-chip.area-personale.active { background: var(--purple); border-color: var(--purple); }
 .todo-chip.area-altro.active { background: var(--gray); border-color: var(--gray); }
+.todo-chip.area-twobuttons.active { background: var(--tb, #ea580c); border-color: var(--tb, #ea580c); }
 
 .todo-segmented { display: inline-flex; padding: 2px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface2); }
 .todo-segmented button { padding: 5px 12px; border: none; border-radius: 999px; background: transparent; color: var(--text2); font-size: 12px; font-weight: 600; cursor: pointer; transition: all var(--transition); }
@@ -6561,6 +6562,7 @@ textarea.form-input::placeholder { color: var(--text3); }
 .todo-segmented button.active { background: var(--accent); color: #fff; }
 .todo-segmented button.active.area-personale { background: var(--purple); }
 .todo-segmented button.active.area-altro { background: var(--gray); }
+.todo-segmented button.active.area-twobuttons { background: var(--tb, #ea580c); }
 .todo-segmented button:disabled { opacity: .55; cursor: default; }
 
 .todo-switch { display: inline-flex; align-items: center; gap: 6px; color: var(--text2); font-size: 12px; cursor: pointer; }
@@ -6580,6 +6582,7 @@ textarea.form-input::placeholder { color: var(--text3); }
 .todo-row:hover { box-shadow: var(--shadow-md); }
 .todo-row.area-personale { border-left-color: var(--purple); }
 .todo-row.area-altro { border-left-color: var(--gray); }
+.todo-row.area-twobuttons { border-left-color: var(--tb, #ea580c); }
 .todo-row.is-overdue { border-left-color: var(--red); }
 .todo-row.is-done { opacity: .6; }
 .todo-row.is-done .todo-row-title { text-decoration: line-through; }
@@ -6598,6 +6601,7 @@ textarea.form-input::placeholder { color: var(--text3); }
 .todo-area-badge { background: var(--accent-light); color: var(--accent); }
 .todo-area-badge.area-personale { background: var(--purple-light); color: var(--purple); }
 .todo-area-badge.area-altro { background: var(--surface2); color: var(--gray); }
+.todo-area-badge.area-twobuttons { background: #ffedd5; color: var(--tb, #ea580c); }
 .todo-state-badge { background: var(--surface2); color: var(--text2); }
 .todo-state-badge.state-in_progress { background: var(--blue-light); color: var(--blue); }
 .todo-state-badge.state-blocked { background: var(--yellow-light); color: var(--yellow); }
@@ -6610,6 +6614,7 @@ textarea.form-input::placeholder { color: var(--text3); }
 .todo-row-bar-fill { display: block; height: 100%; border-radius: 999px; background: var(--accent); transition: width var(--transition); }
 .todo-row.area-personale .todo-row-bar-fill { background: var(--purple); }
 .todo-row.area-altro .todo-row-bar-fill { background: var(--gray); }
+.todo-row.area-twobuttons .todo-row-bar-fill { background: var(--tb, #ea580c); }
 .todo-row-chevron { flex: none; color: var(--text3); font-size: 11px; }
 
 .todo-row-detail { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; padding: 4px 12px 14px 44px; border-top: 1px solid var(--border); }
@@ -6617,6 +6622,10 @@ textarea.form-input::placeholder { color: var(--text3); }
 .todo-field > span { font-size: 10.5px; font-weight: 700; color: var(--text2); text-transform: uppercase; letter-spacing: .5px; }
 .todo-field-wide { grid-column: 1 / -1; }
 .todo-row-detail .todo-segmented { align-self: flex-start; flex-wrap: wrap; }
+.todo-mindmap { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; }
+.todo-mindmap.muted { color: var(--text-muted, #697386); }
+.todo-mindmap select { max-width: 280px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; background: transparent; color: inherit; font: inherit; }
+.todo-mindmap a { color: #4f6ef7; font-weight: 600; }
 .todo-row-actions { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-top: 4px; border-top: 1px dashed var(--border); }
 .todo-row-meta { margin-left: auto; color: var(--text3); font-size: 11px; }
 .todo-danger:hover { border-color: var(--red); color: var(--red); }
@@ -6644,6 +6653,7 @@ textarea.form-input::placeholder { color: var(--text3); }
 .todo-gantt-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
 .todo-gantt-dot.area-personale { background: var(--purple); }
 .todo-gantt-dot.area-altro { background: var(--gray); }
+.todo-gantt-dot.area-twobuttons { background: var(--tb, #ea580c); }
 
 .todo-gantt-track { position: relative; display: grid; grid-template-columns: repeat(var(--todo-gantt-days), 1fr); min-height: 34px; }
 .todo-gantt-cell { border-left: 1px solid var(--border); }
@@ -6653,6 +6663,7 @@ textarea.form-input::placeholder { color: var(--text3); }
 .todo-gantt-bar { position: absolute; top: 7px; bottom: 7px; display: flex; align-items: center; border-radius: 999px; background: var(--accent-light); box-shadow: inset 0 0 0 1px rgba(79, 110, 247, .35); overflow: hidden; }
 .todo-gantt-bar.area-personale { background: var(--purple-light); box-shadow: inset 0 0 0 1px rgba(124, 58, 237, .35); }
 .todo-gantt-bar.area-altro { background: var(--surface2); box-shadow: inset 0 0 0 1px var(--border); }
+.todo-gantt-bar.area-twobuttons { background: #ffedd5; box-shadow: inset 0 0 0 1px rgba(234, 88, 12, .35); }
 .todo-gantt-bar.state-blocked { box-shadow: inset 0 0 0 1px var(--yellow); background: var(--yellow-light); }
 .todo-gantt-bar.is-overdue { box-shadow: inset 0 0 0 1.5px var(--red); }
 .todo-gantt-bar.clip-start { border-top-left-radius: 3px; border-bottom-left-radius: 3px; }
@@ -6660,6 +6671,7 @@ textarea.form-input::placeholder { color: var(--text3); }
 .todo-gantt-bar-fill { position: absolute; left: 0; top: 0; bottom: 0; background: var(--accent); opacity: .75; }
 .todo-gantt-bar.area-personale .todo-gantt-bar-fill { background: var(--purple); }
 .todo-gantt-bar.area-altro .todo-gantt-bar-fill { background: var(--gray); }
+.todo-gantt-bar.area-twobuttons .todo-gantt-bar-fill { background: var(--tb, #ea580c); }
 .todo-gantt-bar.state-blocked .todo-gantt-bar-fill { background: var(--yellow); }
 .todo-gantt-bar-text { position: relative; padding: 0 8px; font-size: 10px; font-weight: 700; color: var(--text); white-space: nowrap; }
 
@@ -6673,6 +6685,7 @@ textarea.form-input::placeholder { color: var(--text3); }
 .todo-unplanned-item { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 8px 12px; border-left: 3px solid var(--accent); border-radius: 10px; background: var(--surface2); }
 .todo-unplanned-item.area-personale { border-left-color: var(--purple); }
 .todo-unplanned-item.area-altro { border-left-color: var(--gray); }
+.todo-unplanned-item.area-twobuttons { border-left-color: var(--tb, #ea580c); }
 .todo-unplanned-title { flex: 1; min-width: 160px; font-size: 13px; font-weight: 600; }
 .todo-unplanned-item label { display: inline-flex; align-items: center; gap: 6px; font-size: 10.5px; font-weight: 700; color: var(--text2); text-transform: uppercase; letter-spacing: .5px; }
 
@@ -6716,6 +6729,7 @@ textarea.form-input::placeholder { color: var(--text3); }
 .todo-col.tone-unplanned { --todo-col-tone: var(--text3); }
 .todo-col.tone-speaqi { --todo-col-tone: var(--accent); }
 .todo-col.tone-personale { --todo-col-tone: var(--purple); }
+.todo-col.tone-twobuttons { --todo-col-tone: #ea580c; }
 .todo-col.tone-altro { --todo-col-tone: var(--gray); }
 .todo-col.tone-high { --todo-col-tone: var(--red); }
 .todo-col.tone-medium { --todo-col-tone: var(--accent); }
@@ -6778,6 +6792,7 @@ textarea.form-input::placeholder { color: var(--text3); }
 .todo-card:active { cursor: grabbing; }
 .todo-card.area-personale { border-left-color: var(--purple); }
 .todo-card.area-altro { border-left-color: var(--gray); }
+.todo-card.area-twobuttons { border-left-color: var(--tb, #ea580c); }
 .todo-card.is-overdue { border-left-color: var(--red); }
 .todo-card.is-dragging { opacity: .4; }
 .todo-card.is-done { opacity: .65; }
@@ -6794,6 +6809,7 @@ textarea.form-input::placeholder { color: var(--text3); }
 .todo-card-bar-fill { display: block; height: 100%; border-radius: 999px; background: var(--accent); }
 .todo-card.area-personale .todo-card-bar-fill { background: var(--purple); }
 .todo-card.area-altro .todo-card-bar-fill { background: var(--gray); }
+.todo-card.area-twobuttons .todo-card-bar-fill { background: var(--tb, #ea580c); }
 
 /* Dentro la finestra la riga non ha bisogno del suo bordo né della sua
    intestazione: il titolo è già quello della finestra. */

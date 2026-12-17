@@ -5,12 +5,24 @@ import { requireRouteUser } from '@/lib/server/supabase'
 import { resolveProgress, type ProgressLevers } from '@/lib/todo'
 import type { TodoArea, TodoProgressState } from '@/types'
 
-const AREAS: TodoArea[] = ['speaqi', 'personale', 'altro']
+const AREAS: TodoArea[] = ['speaqi', 'twobuttons', 'personale', 'altro']
 const PROGRESS_STATES: TodoProgressState[] = ['todo', 'in_progress', 'blocked', 'done']
 
 function normalizeArea(value: unknown): TodoArea | null {
   const normalized = String(value || '').trim().toLowerCase()
   return (AREAS as string[]).includes(normalized) ? (normalized as TodoArea) : null
+}
+
+// Senza la migration 20261217100000 il database rifiuta l'area «Two Buttons» (vincolo tasks_area_check).
+function areaConstraintError(error: unknown) {
+  const value = error as { code?: string; message?: string } | null
+  if (value?.code === '23514' && /tasks_area_check/.test(value.message || '')) {
+    return Response.json(
+      { error: 'L’area «Two Buttons» non è ancora attiva nel database: applica la migration 20261217100000_todo_area_twobuttons.sql.' },
+      { status: 503 },
+    )
+  }
+  return null
 }
 
 function normalizeProgressState(value: unknown): TodoProgressState | null {
@@ -162,6 +174,8 @@ export async function POST(request: NextRequest) {
 
     return Response.json({ task: data }, { status: 201 })
   } catch (error) {
+    const areaError = areaConstraintError(error)
+    if (areaError) return areaError
     return Response.json(
       { error: errorMessage(error, 'Impossibile creare l’attività') },
       { status: 500 }
@@ -355,6 +369,8 @@ export async function PATCH(request: NextRequest) {
 
     return Response.json({ task })
   } catch (error) {
+    const areaError = areaConstraintError(error)
+    if (areaError) return areaError
     return Response.json(
       { error: errorMessage(error, 'Impossibile aggiornare l’attività') },
       { status: 500 }
