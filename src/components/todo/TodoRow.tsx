@@ -17,6 +17,7 @@ import {
 import type { StandaloneTaskPatch, Task, TodoArea } from '@/types'
 import { useCRMContext } from '@/components/layout/CRMContext'
 import { InvoiceTaskLinks } from '@/components/todo/InvoiceTaskLinks'
+import { MindmapPlace } from '@/components/todo/MindmapPlace'
 
 interface TodoRowProps {
   task: Task
@@ -208,6 +209,7 @@ export function TodoRow({ task, today, expanded, onToggleExpanded, onPatch, onDe
           </label>
 
           {isAdmin && <InvoiceTaskLinks taskId={task.id} />}
+          {isAdmin && <MindmapPlace task={task} />}
 
           <div className="todo-row-actions">
             <button

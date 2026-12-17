@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 
-import { MIND_ROOT_ID, bucketOf, dayOf, isValidDay, moveNode, normalizeMindmap, progressOf, pushHistory, seedMindmap, subtreeIds, todoItems, upcoming } from '../src/lib/mindmap'
+import { MIND_ROOT_ID, attachTask, bucketOf, categoryOptions, dayOf, effectiveStatus, isValidDay, moveNode, nodeOfTask, nodePath, suggestedCategory, normalizeMindmap, progressOf, pushHistory, seedMindmap, subtreeIds, todoItems, upcoming } from '../src/lib/mindmap'
 
 describe('mappa di partenza', () => {
   test('ha i sei progetti sotto la voce centrale, con id unici', () => {
@@ -129,4 +129,52 @@ describe('spostare voci e annullare', () => {
     assert.equal(stack.length, 50)
     assert.equal(stack[0], 10)
   })
+})
+
+describe('la giornata del To Do nella mappa', () => {
+  const T = '44444444-4444-4444-8444-444444444444'
+  const task = { id: T, title: 'Stampare i volantini ITB', due_date: '2027-02-20T00:00:00Z', status: 'pending', progress_state: 'in_progress' }
+
+  test('aggancia sotto una categoria, con scadenza e stato, senza raddoppiare', () => {
+    const out = attachTask(seedMindmap(), task, 'fiere-berlino')
+    assert.ok(!('error' in out))
+    const node = out.nodes.find((n) => n.id === out.nodeId)!
+    assert.equal(node.parentId, 'fiere-berlino')
+    assert.equal(node.title, 'Stampare i volantini ITB')
+    assert.equal(node.due, '2027-02-20')
+    assert.equal(node.status, 'doing')
+    assert.deepEqual(node.taskIds, [T])
+    assert.equal(nodeOfTask(out.nodes, T)?.id, out.nodeId)
+    assert.equal(nodePath(out.nodes, out.nodeId), 'Fiere › Marzo · Berlino (ITB) › Stampare i volantini ITB')
+    const again = attachTask(out.nodes, task, 'fiere')
+    assert.ok('error' in again && again.nodeId === out.nodeId)
+    assert.ok('error' in attachTask(seedMindmap(), task, 'non-esiste'))
+  })
+
+  test('le categorie sono progetti e rami, non le voci nate da attività', () => {
+    const out = attachTask(seedMindmap(), task, 'speaqi-guide')
+    assert.ok(!('error' in out))
+    const ids = categoryOptions(out.nodes).map((o) => o.id)
+    assert.ok(ids.includes('speaqi') && ids.includes('speaqi-guide') && ids.includes('fiere-madrid'))
+    assert.ok(!ids.includes(out.nodeId))
+    assert.ok(!ids.includes('speaqi-guide-online'), 'terzo livello escluso')
+  })
+
+  test('una voce con le attività tutte fatte è fatta; nell’elenco niente doppioni', () => {
+    const out = attachTask(seedMindmap(), task, 'fiere')
+    assert.ok(!('error' in out))
+    const node = out.nodes.find((n) => n.id === out.nodeId)!
+    assert.equal(effectiveStatus(node, new Map([[T, { ...task, status: 'done' }]])), 'done')
+    assert.equal(effectiveStatus(node, new Map([[T, task]])), 'doing')
+    const items = todoItems(out.nodes, [task], '2027-01-01')
+    assert.equal(items.filter((i) => i.title === 'Stampare i volantini ITB').length, 1)
+  })
+})
+
+test('categoria proposta dall’area del To Do', () => {
+  const nodes = seedMindmap()
+  assert.equal(suggestedCategory(nodes, 'twobuttons'), 'twobuttons')
+  assert.equal(suggestedCategory(nodes, 'speaqi'), 'speaqi')
+  assert.equal(suggestedCategory(nodes, 'personale'), '')
+  assert.equal(suggestedCategory(nodes, null), '')
 })

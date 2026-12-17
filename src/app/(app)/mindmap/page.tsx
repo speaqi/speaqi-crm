@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as
 import Link from 'next/link'
 import { useCRMContext } from '@/components/layout/CRMContext'
 import { apiFetch } from '@/lib/api'
+import { TODO_AREAS } from '@/lib/todo'
 import {
   BRANCH_COLORS,
   MAX_MIND_NODES,
@@ -12,8 +13,13 @@ import {
   MIND_STATUSES,
   TODO_BUCKETS,
   branchColor,
+  attachTask,
+  categoryOptions,
   childrenOf,
   dayOf,
+  effectiveStatus,
+  nodeOfTask,
+  suggestedCategory,
   moveNode,
   pushHistory,
   newNodeId,
@@ -112,6 +118,9 @@ export default function MindMapPage() {
   const [showDone, setShowDone] = useState(false)
   const [linkChoice, setLinkChoice] = useState('')
   const [panning, setPanning] = useState(false)
+  const [dayFilter, setDayFilter] = useState<'unplaced' | 'all'>('unplaced')
+  const [dayChoice, setDayChoice] = useState<Record<string, string>>({})
+  const [taskDropOver, setTaskDropOver] = useState<string | null>(null)
   const [editingId, setEditingState] = useState<string | null>(null)
   // La ref dice subito chi si sta rinominando: il blur arriva dopo l'Invio e non deve chiudere la voce nuova.
   const editingRef = useRef<string | null>(null)
@@ -420,6 +429,12 @@ export default function MindMapPage() {
     if (fittedRef.current || !placed.length || mode !== 'map') return
     fittedRef.current = true
     fit()
+    // /mindmap?voce=<id> (dal To Do): si apre su quella voce.
+    const voce = new URLSearchParams(window.location.search).get('voce')
+    if (voce && placedById.has(voce)) {
+      setSelectedId(voce)
+      setTimeout(() => focusNode(voce), 30)
+    }
   }, [placed, fit, mode])
 
   const zoomAt = useCallback((clientX: number, clientY: number, factor: number) => {
@@ -543,6 +558,23 @@ export default function MindMapPage() {
     } else if (drag) {
       drag.pinch = null
     }
+  }
+
+  // Mette un'attività del To Do nella mappa, sotto una categoria (dal pannello o trascinandola su una voce).
+  const placeTask = (taskId: string, parentId: string) => {
+    const task = taskById.get(taskId)
+    if (!task) return
+    const outcome = attachTask(nodesRef.current, task, parentId)
+    if ('error' in outcome) {
+      showToast(outcome.error)
+      if (outcome.nodeId) { setSelectedId(outcome.nodeId); focusNode(outcome.nodeId) }
+      return
+    }
+    if (collapsed.has(parentId)) toggleCollapsed(parentId)
+    commit(outcome.nodes)
+    setSelectedId(outcome.nodeId)
+    setDayChoice((current) => ({ ...current, [taskId]: '' }))
+    showToast(`«${task.title}» è nella mappa sotto «${nodesRef.current.find((n) => n.id === parentId)?.title}»`)
   }
 
   // --- Tastiera ------------------------------------------------------------
@@ -751,14 +783,15 @@ export default function MindMapPage() {
                 const color = isRoot ? '#16192e' : branchColor(nodes, n.id)
                 const hasKids = nodes.some((c) => c.parentId === n.id)
                 const progress = n.parentId === MIND_ROOT_ID ? progressOf(nodes, n.id) : null
-                const overdue = n.due && n.status !== 'done' && n.due < today
+                const status = effectiveStatus(n, taskById)
+                const overdue = n.due && status !== 'done' && n.due < today
                 const linked = openLinked(n)
                 return (
                   <div
                     key={n.id}
                     data-node
                     data-node-id={n.id}
-                    className={`${styles.node} ${isRoot ? styles.root : ''} ${n.parentId === MIND_ROOT_ID ? styles.branch : ''} ${n.status === 'done' ? styles.done : ''} ${selectedId === n.id ? styles.selected : ''} ${hasKids && !isRoot ? (p.side === 1 ? styles.hasKidsRight : styles.hasKidsLeft) : ''} ${nodeDrag?.id === n.id ? styles.dragging : ''} ${nodeDrag?.over === n.id ? styles.dropTarget : ''}`}
+                    className={`${styles.node} ${isRoot ? styles.root : ''} ${n.parentId === MIND_ROOT_ID ? styles.branch : ''} ${status === 'done' ? styles.done : ''} ${taskDropOver === n.id ? styles.dropTarget : ''} ${selectedId === n.id ? styles.selected : ''} ${hasKids && !isRoot ? (p.side === 1 ? styles.hasKidsRight : styles.hasKidsLeft) : ''} ${nodeDrag?.id === n.id ? styles.dragging : ''} ${nodeDrag?.over === n.id ? styles.dropTarget : ''}`}
                     style={{ left: p.x, top: p.y, width: p.w, ['--c' as string]: color }}
                     onClick={() => { if (suppressClick.current) { suppressClick.current = false; return } setSelectedId(n.id) }}
                     onDoubleClick={(event) => { event.stopPropagation(); if (editingId !== n.id) addChild(n.id) }}
@@ -766,12 +799,25 @@ export default function MindMapPage() {
                     onPointerMove={onNodePointerMove}
                     onPointerUp={onNodePointerUp}
                     onPointerCancel={() => { nodeDragRef.current = null; setNodeDrag(null) }}
+                    onDragOver={(event) => {
+                      if (!event.dataTransfer.types.includes(TASK_DRAG_TYPE)) return
+                      event.preventDefault()
+                      if (taskDropOver !== n.id) setTaskDropOver(n.id)
+                    }}
+                    onDragLeave={() => setTaskDropOver((current) => (current === n.id ? null : current))}
+                    onDrop={(event) => {
+                      const taskId = event.dataTransfer.getData(TASK_DRAG_TYPE)
+                      setTaskDropOver(null)
+                      if (!taskId) return
+                      event.preventDefault()
+                      placeTask(taskId, n.id)
+                    }}
                     role="button"
                     tabIndex={0}
                     title="Clic: modifica · doppio clic: aggiungi una sotto-attività"
                     onKeyDown={(event) => { if (event.key === 'Enter') setSelectedId(n.id) }}
                   >
-                    <span className={`${styles.dot} ${styles[`st_${n.status}`]}`} aria-label={MIND_STATUSES.find((s) => s.value === n.status)?.label} />
+                    <span className={`${styles.dot} ${styles[`st_${status}`]}`} aria-label={MIND_STATUSES.find((s) => s.value === status)?.label} />
                     {editingId === n.id ? (
                       <input
                         className={styles.inlineInput}
@@ -910,6 +956,67 @@ export default function MindMapPage() {
         </div>
       )}
 
+      {!loading && mode === 'map' && nodes.length > 0 && (() => {
+        const pending = tasks.filter((t) => t.status !== 'done')
+        const unplaced = pending.filter((t) => !nodeOfTask(nodes, t.id))
+        const shown = sortDayTasks(dayFilter === 'unplaced' ? unplaced : pending)
+        const options = categoryOptions(nodes)
+        return (
+          <section className={styles.day}>
+            <div className={styles.dayHead}>
+              <div>
+                <h2>La mia giornata <span>il To Do di «Il mio lavoro»</span></h2>
+                <p className={styles.muted}>Scegli una categoria, oppure trascina l’attività sopra una voce della mappa.</p>
+              </div>
+              <div className={styles.tabs}>
+                <button type="button" className={dayFilter === 'unplaced' ? styles.tabOn : ''} onClick={() => setDayFilter('unplaced')}>Da mettere nella mappa {unplaced.length}</button>
+                <button type="button" className={dayFilter === 'all' ? styles.tabOn : ''} onClick={() => setDayFilter('all')}>Tutte {pending.length}</button>
+              </div>
+              <button type="button" className="btn btn-ghost" onClick={() => void loadTasks()}>Aggiorna</button>
+            </div>
+            {shown.length === 0 ? (
+              <p className={styles.empty}>{dayFilter === 'unplaced' ? 'Tutte le attività aperte sono già nella mappa. 🎉' : 'Nessuna attività aperta nel To Do.'}</p>
+            ) : (
+              <ul className={styles.dayList}>
+                {shown.map((t) => {
+                  const due = dayOf(t.due_date)
+                  const node = nodeOfTask(nodes, t.id)
+                  return (
+                    <li
+                      key={t.id}
+                      draggable={!node}
+                      onDragStart={(event) => { event.dataTransfer.setData(TASK_DRAG_TYPE, t.id); event.dataTransfer.effectAllowed = 'link' }}
+                      onDragEnd={() => setTaskDropOver(null)}
+                      className={node ? styles.dayPlaced : ''}
+                      style={{ ['--c' as string]: node ? branchColor(nodes, node.id) : '#94a3b8' }}
+                    >
+                      <input type="checkbox" checked={false} onChange={() => void toggleTaskDone(t)} aria-label="Fatta" />
+                      {!node && <span className={styles.grip} aria-hidden>⠿</span>}
+                      <span className={styles.dayTitle}>{t.title || 'Senza titolo'}</span>
+                      {t.area && <span className={styles.source}>{TODO_AREAS.find((a) => a.key === t.area)?.label || t.area}</span>}
+                      {due ? <span className={`${styles.due} ${due < today ? styles.overdue : ''}`}>{formatDay(due)}</span> : <span className={styles.muted}>—</span>}
+                      {node ? (
+                        <button type="button" className={styles.dayWhere} onClick={() => { setSelectedId(node.id); focusNode(node.id) }}>
+                          🧠 {pathOf(node.id) ? `${pathOf(node.id)} › ` : ''}{node.title}
+                        </button>
+                      ) : (
+                        <span className={styles.dayPick}>
+                          <select value={dayChoice[t.id] ?? suggestedCategory(nodes, t.area)} onChange={(event) => setDayChoice((current) => ({ ...current, [t.id]: event.target.value }))} aria-label="Categoria">
+                            <option value="">Metti in…</option>
+                            {options.map((o) => <option key={o.id} value={o.id}>{`${'\u00a0\u00a0'.repeat(o.depth - 1)}${o.depth > 1 ? '↳ ' : ''}${o.label}`}</option>)}
+                          </select>
+                          <button type="button" className="btn btn-ghost btn-sm" disabled={!(dayChoice[t.id] ?? suggestedCategory(nodes, t.area))} onClick={() => placeTask(t.id, dayChoice[t.id] ?? suggestedCategory(nodes, t.area))}>Aggiungi</button>
+                        </span>
+                      )}
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+          </section>
+        )
+      })()}
+
       {!loading && mode === 'list' && (
         <section className={styles.listView}>
           <div className={styles.listFilters}>
@@ -959,5 +1066,19 @@ async function fetchWithVersion(nodes: MindNode[], version: number) {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ nodes, version }),
+  })
+}
+
+const TASK_DRAG_TYPE = 'application/x-speaqi-task'
+
+/** Prima le scadute e quelle di oggi, poi per scadenza; senza data in fondo. */
+function sortDayTasks(list: MindTask[]) {
+  return [...list].sort((a, b) => {
+    const da = dayOf(a.due_date)
+    const db = dayOf(b.due_date)
+    if (da && db && da !== db) return da < db ? -1 : 1
+    if (da && !db) return -1
+    if (!da && db) return 1
+    return (a.title || '').localeCompare(b.title || '', 'it')
   })
 }

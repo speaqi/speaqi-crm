@@ -32,6 +32,7 @@ export type MindTask = {
   due_date: string | null
   status: string
   area?: string | null
+  progress_state?: string | null
 }
 
 export const MAX_TASK_LINKS = 20
@@ -303,9 +304,12 @@ export function todoItems(
   for (const n of nodes) for (const taskId of n.taskIds || []) if (!linkedBy.has(taskId)) linkedBy.set(taskId, n.id)
 
   const items: TodoItem[] = []
+  const taskIds = new Set(tasks.map((t) => t.id))
   for (const n of nodes) {
     if (n.id === MIND_ROOT_ID) continue
     if (hasKids.has(n.id) && !n.due) continue
+    // Una voce che porta attività del To Do è già rappresentata da loro: niente doppioni.
+    if (!hasKids.has(n.id) && n.taskIds.length && n.taskIds.every((id) => taskIds.has(id))) continue
     const done = n.status === 'done'
     items.push({ key: `node:${n.id}`, kind: 'node', id: n.id, title: n.title, due: n.due, done, nodeId: n.id, bucket: bucketOf(n.due, done, today) })
   }
@@ -349,4 +353,82 @@ export function moveNode(nodes: MindNode[], id: string, newParentId: string): Mi
 export function pushHistory<T>(stack: T[], entry: T, limit = 50): T[] {
   const next = [...stack, entry]
   return next.length > limit ? next.slice(next.length - limit) : next
+}
+
+/** La voce della mappa che porta questa attività del To Do, se c'è. */
+export function nodeOfTask(nodes: MindNode[], taskId: string): MindNode | null {
+  return nodes.find((n) => n.taskIds?.includes(taskId)) || null
+}
+
+/** «Speaqi › Guide delle città»: il percorso di una voce, senza la radice. */
+export function nodePath(nodes: MindNode[], id: string): string {
+  const byId = new Map(nodes.map((n) => [n.id, n]))
+  const names: string[] = []
+  let node = byId.get(id)
+  while (node && node.id !== MIND_ROOT_ID) {
+    names.unshift(node.title)
+    node = node.parentId ? byId.get(node.parentId) : undefined
+  }
+  return names.join(' › ')
+}
+
+/** Le categorie in cui mettere un'attività: progetti e i loro rami (due livelli), nell'ordine della mappa. */
+export function categoryOptions(nodes: MindNode[], maxDepth = 2): { id: string; label: string; depth: number }[] {
+  const out: { id: string; label: string; depth: number }[] = []
+  const walk = (parentId: string, depth: number) => {
+    for (const child of childrenOf(nodes, parentId)) {
+      // Una voce nata da un'attività è già un lavoro, non una categoria.
+      if (child.taskIds.length && !nodes.some((n) => n.parentId === child.id)) continue
+      out.push({ id: child.id, label: child.title, depth })
+      if (depth < maxDepth) walk(child.id, depth + 1)
+    }
+  }
+  walk(MIND_ROOT_ID, 1)
+  return out
+}
+
+/**
+ * Mette un'attività del To Do nella mappa: una voce nuova sotto `parentId`, col titolo,
+ * la scadenza e lo stato dell'attività, collegata a lei. Se è già nella mappa non la raddoppia.
+ */
+export function attachTask(
+  nodes: MindNode[],
+  task: MindTask,
+  parentId: string,
+): { nodes: MindNode[]; nodeId: string } | { error: string; nodeId?: string } {
+  if (!nodes.some((n) => n.id === parentId)) return { error: 'Categoria non trovata nella mappa' }
+  const existing = nodeOfTask(nodes, task.id)
+  if (existing) return { error: `È già nella mappa: ${nodePath(nodes, existing.id)}`, nodeId: existing.id }
+  if (nodes.length >= MAX_MIND_NODES) return { error: `La mappa ha già ${MAX_MIND_NODES} voci` }
+  const siblings = childrenOf(nodes, parentId)
+  const status: MindStatus = task.status === 'done' ? 'done' : task.progress_state === 'in_progress' ? 'doing' : 'todo'
+  const node: MindNode = {
+    id: newNodeId(),
+    parentId,
+    title: (task.title || 'Senza titolo').trim().slice(0, MAX_TITLE),
+    note: '',
+    status,
+    due: dayOf(task.due_date),
+    color: parentId === MIND_ROOT_ID ? BRANCH_COLORS[siblings.length % BRANCH_COLORS.length] : null,
+    order: siblings.length ? Math.max(...siblings.map((s) => s.order)) + 1 : 0,
+    taskIds: [task.id],
+  }
+  return { nodes: [...nodes, node], nodeId: node.id }
+}
+
+/** Stato mostrato: una voce con attività collegate, tutte fatte, è fatta anche sulla mappa. */
+export function effectiveStatus(node: MindNode, taskById: Map<string, MindTask>): MindStatus {
+  if (node.status === 'done' || !node.taskIds.length) return node.status
+  const linked = node.taskIds.map((id) => taskById.get(id)).filter((t): t is MindTask => Boolean(t))
+  return linked.length > 0 && linked.length === node.taskIds.length && linked.every((t) => t.status === 'done') ? 'done' : node.status
+}
+
+const AREA_NAMES: Record<string, string> = { speaqi: 'speaqi', twobuttons: 'two buttons' }
+
+/** La categoria da proporre per un'attività: il progetto con lo stesso nome della sua area, se c'è. */
+export function suggestedCategory(nodes: MindNode[], area: string | null | undefined): string {
+  const name = AREA_NAMES[String(area || '')]
+  if (!name) return ''
+  const clean = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+  return childrenOf(nodes, MIND_ROOT_ID).find((n) => clean(n.title) === name)?.id || ''
 }

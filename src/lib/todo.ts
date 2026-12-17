@@ -13,6 +13,7 @@ const PLANNING_HOUR = 9
 
 export const TODO_AREAS: { key: TodoArea; label: string; short: string }[] = [
   { key: 'speaqi', label: 'Speaqi', short: 'SP' },
+  { key: 'twobuttons', label: 'Two Buttons', short: 'TB' },
   { key: 'personale', label: 'Personale', short: 'PE' },
   { key: 'altro', label: 'Altro', short: 'AL' },
 ]
@@ -242,6 +243,7 @@ export const TODO_GROUPINGS: { key: TodoGrouping; label: string; columns: TodoCo
     label: 'Progetto',
     columns: [
       { key: 'speaqi', label: 'Speaqi', hint: 'Lavoro sul CRM e sul progetto', tone: 'speaqi' },
+      { key: 'twobuttons', label: 'Two Buttons', hint: 'Siti web e social', tone: 'twobuttons' },
       { key: 'personale', label: 'Personale', hint: 'Fuori dal lavoro', tone: 'personale' },
       { key: 'altro', label: 'Altri progetti', hint: 'Tutto il resto che porti avanti', tone: 'altro' },
     ],
