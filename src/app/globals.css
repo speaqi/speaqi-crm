@@ -1344,6 +1344,9 @@ textarea.form-input::placeholder { color: var(--text3); }
 }
 .login-btn:hover { background: #3b5fe0; }
 .login-btn:disabled { opacity: .7; cursor: not-allowed; }
+.login-link { align-self: center; color: #4f6ef7; font-size: 13px; text-decoration: none; margin-top: 4px; }
+.login-link:hover { text-decoration: underline; }
+.login-note { color: #4b5563; font-size: 13.5px; line-height: 1.5; margin: 0; }
 
 /* ── LOADING ──────────────────────────────────────── */
 .loading-screen {

@@ -1,5 +1,10 @@
 # CLAUDE.md — Speaqi CRM
 
+## Password dimenticata (17/12/2026)
+
+- `/login` → «Password dimenticata?» → `/password-dimenticata` (`resetPasswordForEmail`, risposta uguale che l'email esista o no) → link dell'email a `/reimposta-password` (sessione di recupero letta dall'URL, `updateUser({ password })`, 8–72 caratteri come i collaboratori). Regole in `src/lib/password-reset.ts`, test `tests/password-reset.unit.test.ts`.
+- **Su Supabase, a mano**: Authentication → URL Configuration → Redirect URLs deve contenere `https://crm.speaqi.com/reimposta-password`, altrimenti il link porta alla Site URL e la pagina non si apre. Con l'SMTP predefinito di Supabase le email partono poche all'ora: per uso vero serve un SMTP proprio (Authentication → Emails → SMTP).
+
 ## Ufficio — registro persistente approvato (#78)
 
 - `OFFICE_WORKER_ENABLED=true` passa ordini, avvii e deleghe al registro dei lavori; il valore predefinito è spento. Il job `office-work` usa il pianificatore esistente ogni minuto. Non aggiungere un secondo consumatore delle code.
