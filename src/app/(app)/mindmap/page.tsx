@@ -14,6 +14,8 @@ import {
   branchColor,
   childrenOf,
   dayOf,
+  moveNode,
+  pushHistory,
   newNodeId,
   progressOf,
   subtreeIds,
@@ -110,6 +112,12 @@ export default function MindMapPage() {
   const [showDone, setShowDone] = useState(false)
   const [linkChoice, setLinkChoice] = useState('')
   const [panning, setPanning] = useState(false)
+  const [editingId, setEditingState] = useState<string | null>(null)
+  // La ref dice subito chi si sta rinominando: il blur arriva dopo l'Invio e non deve chiudere la voce nuova.
+  const editingRef = useRef<string | null>(null)
+  const setEditingId = (id: string | null) => { editingRef.current = id; setEditingState(id) }
+  const [historySize, setHistorySize] = useState({ past: 0, future: 0 })
+  const [nodeDrag, setNodeDrag] = useState<{ id: string; x: number; y: number; over: string | null } | null>(null)
   const [today] = useState(romeToday)
   const versionRef = useRef(0)
   const dirtyRef = useRef(false)
@@ -121,6 +129,9 @@ export default function MindMapPage() {
   const fittedRef = useRef(false)
   const pointers = useRef(new Map<number, { x: number; y: number }>())
   const dragRef = useRef<{ moved: boolean; startX: number; startY: number; pinch: number | null } | null>(null)
+  const nodeDragRef = useRef<{ id: string; startX: number; startY: number; moved: boolean; over: string | null } | null>(null)
+  const historyRef = useRef<{ past: MindNode[][]; future: MindNode[][]; lastKey: string | null; lastAt: number }>({ past: [], future: [], lastKey: null, lastAt: 0 })
+  const selectedRef = useRef<string | null>(null)
 
   useEffect(() => { viewRef.current = view }, [view])
 
@@ -141,6 +152,8 @@ export default function MindMapPage() {
         } catch { /* copia locale illeggibile: si riparte dalla mappa di partenza */ }
       }
       setNodes(list)
+      historyRef.current = { past: [], future: [], lastKey: null, lastAt: 0 }
+      setHistorySize({ past: 0, future: 0 })
       nodesRef.current = list
       setVersion(data.version)
       versionRef.current = data.version
@@ -204,7 +217,18 @@ export default function MindMapPage() {
     }
   }, [unavailable, showToast])
 
-  const commit = useCallback((next: MindNode[]) => {
+  // `coalesce`: più modifiche dello stesso campo di seguito (scrivere un titolo) sono un passo solo da annullare.
+  const commit = useCallback((next: MindNode[], options: { history?: boolean; coalesce?: string } = {}) => {
+    if (options.history !== false) {
+      const h = historyRef.current
+      const now = Date.now()
+      const same = Boolean(options.coalesce) && h.lastKey === options.coalesce && now - h.lastAt < 1500
+      if (!same) h.past = pushHistory(h.past, nodesRef.current)
+      h.future = []
+      h.lastKey = options.coalesce || null
+      h.lastAt = now
+      setHistorySize({ past: h.past.length, future: 0 })
+    }
     nodesRef.current = next
     setNodes(next)
     dirtyRef.current = true
@@ -231,13 +255,40 @@ export default function MindMapPage() {
   }
 
   const update = (id: string, patch: Partial<MindNode>) => {
-    commit(nodesRef.current.map((n) => (n.id === id ? { ...n, ...patch } : n)))
+    const typing = 'title' in patch || 'note' in patch
+    commit(nodesRef.current.map((n) => (n.id === id ? { ...n, ...patch } : n)), {
+      coalesce: typing ? `${id}:${Object.keys(patch).join(',')}` : undefined,
+    })
   }
 
-  const addChild = (parentId: string) => {
-    const current = nodesRef.current
+  const restore = (direction: 'undo' | 'redo') => {
+    const h = historyRef.current
+    const source = direction === 'undo' ? h.past : h.future
+    const target = source.pop()
+    if (!target) return
+    if (direction === 'undo') h.future.push(nodesRef.current)
+    else h.past = pushHistory(h.past, nodesRef.current)
+    h.lastKey = null
+    setHistorySize({ past: h.past.length, future: h.future.length })
+    setEditingId(null)
+    if (selectedRef.current && !target.some((n) => n.id === selectedRef.current)) setSelectedId(null)
+    commit(target, { history: false })
+  }
+  const undo = () => restore('undo')
+  const redo = () => restore('redo')
+
+  // `afterId`: la voce nuova va subito dopo quella sorella (Invio), altrimenti in fondo.
+  const addChild = (parentId: string, afterId?: string) => {
+    let current = nodesRef.current
     if (current.length >= MAX_MIND_NODES) { showToast(`Al massimo ${MAX_MIND_NODES} voci`); return }
     const siblings = childrenOf(current, parentId)
+    let order = siblings.length ? Math.max(...siblings.map((s) => s.order)) + 1 : 0
+    if (afterId && siblings.some((s) => s.id === afterId)) {
+      const index = siblings.findIndex((s) => s.id === afterId)
+      const renumber = new Map(siblings.map((s, i) => [s.id, i <= index ? i : i + 1]))
+      current = current.map((n) => (renumber.has(n.id) ? { ...n, order: renumber.get(n.id)! } : n))
+      order = index + 1
+    }
     const node: MindNode = {
       id: newNodeId(),
       parentId,
@@ -246,26 +297,40 @@ export default function MindMapPage() {
       status: 'todo',
       due: null,
       color: parentId === MIND_ROOT_ID ? BRANCH_COLORS[siblings.length % BRANCH_COLORS.length] : null,
-      order: siblings.length ? Math.max(...siblings.map((s) => s.order)) + 1 : 0,
+      order,
       taskIds: [],
     }
     if (collapsed.has(parentId)) toggleCollapsed(parentId)
     commit([...current, node])
     setSelectedId(node.id)
-    // Il titolo è già selezionato: si scrive subito il nome giusto.
-    setTimeout(() => {
-      const input = document.getElementById('mindmap-title') as HTMLInputElement | null
-      input?.focus()
-      input?.select()
-    }, 60)
+    // Si scrive subito il nome, direttamente sulla mappa.
+    setEditingId(node.id)
+  }
+
+  const finishEdit = (id: string, value: string, then?: 'child') => {
+    const title = value.trim().slice(0, 120) || 'Senza titolo'
+    const node = nodesRef.current.find((n) => n.id === id)
+    if (node && node.title !== title) update(id, { title })
+    setEditingId(null)
+    if (then === 'child') addChild(id)
+  }
+
+  const reparent = (id: string, parentId: string) => {
+    const next = moveNode(nodesRef.current, id, parentId)
+    if (!next) return
+    if (collapsed.has(parentId)) toggleCollapsed(parentId)
+    commit(next)
+    setSelectedId(id)
+    const parent = next.find((n) => n.id === parentId)
+    showToast(`Spostata sotto «${parent?.title}» · Ctrl+Z per annullare`)
   }
 
   const remove = (id: string) => {
     if (id === MIND_ROOT_ID) return
     const ids = subtreeIds(nodesRef.current, id)
     const node = nodesRef.current.find((n) => n.id === id)
-    const extra = ids.size > 1 ? ` e le sue ${ids.size - 1} sotto-voci` : ''
-    if (!window.confirm(`Eliminare «${node?.title}»${extra}? Le attività del To Do collegate restano nel To Do.`)) return
+    // Con le sotto-voci si chiede; una voce sola si toglie subito (c'è Ctrl+Z).
+    if (ids.size > 1 && !window.confirm(`Eliminare «${node?.title}» e le sue ${ids.size - 1} sotto-voci? Le attività del To Do collegate restano nel To Do.`)) return
     commit(nodesRef.current.filter((n) => !ids.has(n.id)))
     setSelectedId(node?.parentId || null)
   }
@@ -395,6 +460,44 @@ export default function MindMapPage() {
     setView((v) => ({ k: v.k, x: wrap.clientWidth / 2 - (p.x + p.w / 2) * v.k, y: wrap.clientHeight / 2 - p.y * v.k }))
   }
 
+  // Trascinare una voce sopra un'altra la sposta lì sotto, con le sue sotto-voci.
+  const dropTargetAt = (clientX: number, clientY: number, draggedId: string) => {
+    const element = document.elementFromPoint(clientX, clientY)
+    const id = element instanceof Element ? element.closest('[data-node-id]')?.getAttribute('data-node-id') : null
+    if (!id) return null
+    const current = nodesRef.current
+    const dragged = current.find((n) => n.id === draggedId)
+    if (!dragged || dragged.parentId === id || subtreeIds(current, draggedId).has(id)) return null
+    return id
+  }
+
+  const onNodePointerDown = (event: ReactPointerEvent<HTMLDivElement>, id: string) => {
+    if (event.button !== 0 || id === MIND_ROOT_ID) return
+    const target = event.target as HTMLElement
+    if (target.closest('button, input')) return
+    nodeDragRef.current = { id, startX: event.clientX, startY: event.clientY, moved: false, over: null }
+    event.currentTarget.setPointerCapture(event.pointerId)
+  }
+
+  const onNodePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = nodeDragRef.current
+    if (!drag) return
+    if (!drag.moved && Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < 6) return
+    drag.moved = true
+    drag.over = dropTargetAt(event.clientX, event.clientY, drag.id)
+    setNodeDrag({ id: drag.id, x: event.clientX, y: event.clientY, over: drag.over })
+  }
+
+  const onNodePointerUp = () => {
+    const drag = nodeDragRef.current
+    nodeDragRef.current = null
+    if (!drag?.moved) return
+    setNodeDrag(null)
+    suppressClick.current = true
+    if (drag.over) reparent(drag.id, drag.over)
+  }
+  const suppressClick = useRef(false)
+
   const isOnNode = (target: EventTarget | null) => target instanceof Element && Boolean(target.closest('[data-node]'))
 
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -441,6 +544,104 @@ export default function MindMapPage() {
       drag.pinch = null
     }
   }
+
+  // --- Tastiera ------------------------------------------------------------
+  const isVisible = (id: string) => {
+    const wrap = wrapRef.current
+    const p = placedById.get(id)
+    if (!wrap || !p) return true
+    const v = viewRef.current
+    const left = v.x + p.x * v.k
+    const right = v.x + (p.x + p.w) * v.k
+    const top = v.y + p.y * v.k
+    return left >= 0 && right <= wrap.clientWidth && top >= 20 && top <= wrap.clientHeight - 20
+  }
+  const goTo = (id: string | undefined) => {
+    if (!id) return
+    setSelectedId(id)
+    if (!isVisible(id)) focusNode(id)
+  }
+  const navigate = (key: string, id: string) => {
+    const current = nodesRef.current
+    const node = current.find((n) => n.id === id)
+    if (!node) return
+    const side = placedById.get(id)?.side || 1
+    const kids = collapsed.has(id) ? [] : childrenOf(current, id)
+    if (key === 'ArrowUp' || key === 'ArrowDown') {
+      if (!node.parentId) return
+      const siblings = childrenOf(current, node.parentId).filter((s) => (placedById.get(s.id)?.side || 1) === side)
+      const index = siblings.findIndex((s) => s.id === id)
+      goTo(siblings[index + (key === 'ArrowUp' ? -1 : 1)]?.id)
+      return
+    }
+    const outward = (key === 'ArrowRight') === (side === 1)
+    if (id === MIND_ROOT_ID) {
+      goTo(kids.find((k) => (placedById.get(k.id)?.side || 1) === (key === 'ArrowRight' ? 1 : -1))?.id)
+    } else if (outward) {
+      goTo(kids[0]?.id)
+    } else {
+      goTo(node.parentId || undefined)
+    }
+  }
+
+  const keyActions = useRef({ addChild, remove, undo, redo, navigate })
+  keyActions.current = { addChild, remove, undo, redo, navigate }
+  useEffect(() => { selectedRef.current = selectedId }, [selectedId])
+
+  useEffect(() => {
+    if (mode !== 'map') return
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null
+      const typing = Boolean(target && (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable))
+      const mod = event.metaKey || event.ctrlKey
+      const key = event.key.toLowerCase()
+      const actions = keyActions.current
+      if (mod && (key === 'z' || key === 'y')) {
+        if (typing) return // nei campi vale l'annulla del browser
+        event.preventDefault()
+        if (key === 'y' || event.shiftKey) actions.redo()
+        else actions.undo()
+        return
+      }
+      if (typing || mod || event.altKey) return
+      const id = selectedRef.current
+      if (!id) return
+      const node = nodesRef.current.find((n) => n.id === id)
+      if (!node) return
+      switch (event.key) {
+        case 'Tab':
+          event.preventDefault()
+          actions.addChild(id)
+          break
+        case 'Enter':
+          event.preventDefault()
+          if (node.parentId) actions.addChild(node.parentId, id)
+          else actions.addChild(id)
+          break
+        case 'Delete':
+        case 'Backspace':
+          event.preventDefault()
+          actions.remove(id)
+          break
+        case 'F2':
+          event.preventDefault()
+          setEditingId(id)
+          break
+        case 'Escape':
+          setSelectedId(null)
+          break
+        case 'ArrowUp':
+        case 'ArrowDown':
+        case 'ArrowLeft':
+        case 'ArrowRight':
+          event.preventDefault()
+          actions.navigate(event.key, id)
+          break
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [mode])
 
   // --- Dati derivati ------------------------------------------------------
   const selected = nodes.find((n) => n.id === selectedId) || null
@@ -494,7 +695,7 @@ export default function MindMapPage() {
         <div>
           <p className={styles.eyebrow}>MAPPA MENTALE · crm.speaqi.com/mindmap</p>
           <h1>Le mie attività</h1>
-          <p className={styles.sub}>Trascina lo sfondo per spostarti, rotella per lo zoom, doppio clic per aggiungere. Si salva da sola.</p>
+          <p className={styles.sub}>Trascina lo sfondo per spostarti, la rotella per lo zoom, una voce sopra un’altra per spostarla. Doppio clic per aggiungere. Si salva da sola.</p>
         </div>
         <div className={styles.headerActions}>
           <span className={`${styles.saveState} ${saveState === 'error' ? styles.saveError : ''}`}>
@@ -525,12 +726,15 @@ export default function MindMapPage() {
             onDoubleClick={(event) => { if (!isOnNode(event.target)) addChild(MIND_ROOT_ID) }}
           >
             <div className={styles.zoomBar} onPointerDown={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()}>
+              <button type="button" onClick={undo} disabled={!historySize.past} aria-label="Annulla" title="Annulla (Ctrl+Z)">↶</button>
+              <button type="button" onClick={redo} disabled={!historySize.future} aria-label="Ripeti" title="Ripeti (Ctrl+Shift+Z)">↷</button>
+              <span className={styles.sep} />
               <button type="button" onClick={() => zoomCenter(1 / 1.2)} aria-label="Riduci">−</button>
               <span>{Math.round(view.k * 100)}%</span>
               <button type="button" onClick={() => zoomCenter(1.2)} aria-label="Ingrandisci">+</button>
               <button type="button" onClick={fit}>Adatta</button>
             </div>
-            <div className={styles.hint}>Doppio clic sullo sfondo: nuovo progetto · su una voce: sotto-attività</div>
+            <div className={styles.hint}>Trascina una voce su un’altra per spostarla · Tab sotto-attività · Invio voce accanto · F2 rinomina · Canc elimina · Ctrl+Z annulla</div>
             <div className={styles.viewport} style={{ width, height, transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})` }}>
               <svg className={styles.lines} width={width} height={height} aria-hidden>
                 {placed.filter((p) => p.node.parentId && placedById.has(p.node.parentId)).map((p) => {
@@ -553,17 +757,38 @@ export default function MindMapPage() {
                   <div
                     key={n.id}
                     data-node
-                    className={`${styles.node} ${isRoot ? styles.root : ''} ${n.parentId === MIND_ROOT_ID ? styles.branch : ''} ${n.status === 'done' ? styles.done : ''} ${selectedId === n.id ? styles.selected : ''} ${hasKids && !isRoot ? (p.side === 1 ? styles.hasKidsRight : styles.hasKidsLeft) : ''}`}
+                    data-node-id={n.id}
+                    className={`${styles.node} ${isRoot ? styles.root : ''} ${n.parentId === MIND_ROOT_ID ? styles.branch : ''} ${n.status === 'done' ? styles.done : ''} ${selectedId === n.id ? styles.selected : ''} ${hasKids && !isRoot ? (p.side === 1 ? styles.hasKidsRight : styles.hasKidsLeft) : ''} ${nodeDrag?.id === n.id ? styles.dragging : ''} ${nodeDrag?.over === n.id ? styles.dropTarget : ''}`}
                     style={{ left: p.x, top: p.y, width: p.w, ['--c' as string]: color }}
-                    onClick={() => setSelectedId(n.id)}
-                    onDoubleClick={(event) => { event.stopPropagation(); addChild(n.id) }}
+                    onClick={() => { if (suppressClick.current) { suppressClick.current = false; return } setSelectedId(n.id) }}
+                    onDoubleClick={(event) => { event.stopPropagation(); if (editingId !== n.id) addChild(n.id) }}
+                    onPointerDown={(event) => onNodePointerDown(event, n.id)}
+                    onPointerMove={onNodePointerMove}
+                    onPointerUp={onNodePointerUp}
+                    onPointerCancel={() => { nodeDragRef.current = null; setNodeDrag(null) }}
                     role="button"
                     tabIndex={0}
                     title="Clic: modifica · doppio clic: aggiungi una sotto-attività"
                     onKeyDown={(event) => { if (event.key === 'Enter') setSelectedId(n.id) }}
                   >
                     <span className={`${styles.dot} ${styles[`st_${n.status}`]}`} aria-label={MIND_STATUSES.find((s) => s.value === n.status)?.label} />
-                    <span className={styles.title}>{n.title}</span>
+                    {editingId === n.id ? (
+                      <input
+                        className={styles.inlineInput}
+                        defaultValue={n.title}
+                        maxLength={120}
+                        autoFocus
+                        onFocus={(event) => event.target.select()}
+                        onDoubleClick={(event) => event.stopPropagation()}
+                        onBlur={(event) => { if (editingRef.current === n.id) finishEdit(n.id, event.target.value) }}
+                        onKeyDown={(event) => {
+                          event.stopPropagation()
+                          if (event.key === 'Enter') { event.preventDefault(); finishEdit(n.id, event.currentTarget.value) }
+                          else if (event.key === 'Tab') { event.preventDefault(); finishEdit(n.id, event.currentTarget.value, 'child') }
+                          else if (event.key === 'Escape') { event.preventDefault(); setEditingId(null) }
+                        }}
+                      />
+                    ) : <span className={styles.title}>{n.title}</span>}
                     {linked > 0 && <span className={styles.linked} title="Attività del To Do aperte">☑ {linked}</span>}
                     {n.due && <span className={`${styles.due} ${overdue ? styles.overdue : ''}`}>{formatDay(n.due)}</span>}
                     {progress && progress.total > 0 && <span className={styles.progress}>{progress.done}/{progress.total}</span>}
@@ -584,6 +809,12 @@ export default function MindMapPage() {
             </div>
           </div>
 
+          {nodeDrag && (
+            <div className={styles.ghost} style={{ left: nodeDrag.x + 14, top: nodeDrag.y + 10 }}>
+              {nodes.find((n) => n.id === nodeDrag.id)?.title}
+              <small>{nodeDrag.over ? `→ sotto «${nodes.find((n) => n.id === nodeDrag.over)?.title}»` : 'Lascia sopra una voce'}</small>
+            </div>
+          )}
           <aside className={styles.side}>
             {selected ? (
               <div className={styles.panel}>

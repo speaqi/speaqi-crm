@@ -326,3 +326,27 @@ export function todoItems(
       return a.title.localeCompare(b.title, 'it')
     })
 }
+
+/**
+ * Sposta una voce (con le sue sotto-voci) sotto un altro genitore, in fondo.
+ * null se non si può: radice, genitore che non c'è, dentro se stessa o un suo discendente,
+ * o genitore già quello di adesso. Un ramo principale ha un colore; sotto la radice
+ * lo prende, scendendo più in basso lo lascia (prende quello del nuovo ramo).
+ */
+export function moveNode(nodes: MindNode[], id: string, newParentId: string): MindNode[] | null {
+  const node = nodes.find((n) => n.id === id)
+  if (!node || id === MIND_ROOT_ID || !nodes.some((n) => n.id === newParentId)) return null
+  if (node.parentId === newParentId || subtreeIds(nodes, id).has(newParentId)) return null
+  const siblings = childrenOf(nodes, newParentId).filter((n) => n.id !== id)
+  const order = siblings.length ? Math.max(...siblings.map((s) => s.order)) + 1 : 0
+  const color = newParentId === MIND_ROOT_ID
+    ? node.color || BRANCH_COLORS[siblings.length % BRANCH_COLORS.length]
+    : null
+  return nodes.map((n) => (n.id === id ? { ...n, parentId: newParentId, order, color } : n))
+}
+
+/** Pila di annullamento: istantanee dei nodi, al massimo `limit`. */
+export function pushHistory<T>(stack: T[], entry: T, limit = 50): T[] {
+  const next = [...stack, entry]
+  return next.length > limit ? next.slice(next.length - limit) : next
+}

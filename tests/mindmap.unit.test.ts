@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 
-import { MIND_ROOT_ID, bucketOf, dayOf, isValidDay, normalizeMindmap, progressOf, seedMindmap, subtreeIds, todoItems, upcoming } from '../src/lib/mindmap'
+import { MIND_ROOT_ID, bucketOf, dayOf, isValidDay, moveNode, normalizeMindmap, progressOf, pushHistory, seedMindmap, subtreeIds, todoItems, upcoming } from '../src/lib/mindmap'
 
 describe('mappa di partenza', () => {
   test('ha i sei progetti sotto la voce centrale, con id unici', () => {
@@ -95,5 +95,38 @@ describe('cose da fare collegate al To Do', () => {
     assert.equal(dayOf('2027-01-05T23:30:00Z'), '2027-01-06')
     assert.equal(bucketOf('2027-01-08', false, '2027-01-01'), 'week')
     assert.equal(bucketOf('2027-01-09', false, '2027-01-01'), 'later')
+  })
+})
+
+describe('spostare voci e annullare', () => {
+  test('sposta con le sotto-voci, in fondo al nuovo genitore', () => {
+    const nodes = seedMindmap()
+    const moved = moveNode(nodes, 'speaqi-societa', 'assumanoidi')!
+    assert.equal(moved.find((n) => n.id === 'speaqi-societa')!.parentId, 'assumanoidi')
+    assert.equal(moved.find((n) => n.id === 'speaqi-societa-commercialista')!.parentId, 'speaqi-societa')
+    const kids = moved.filter((n) => n.parentId === 'assumanoidi')
+    assert.equal(kids.sort((a, b) => a.order - b.order).at(-1)!.id, 'speaqi-societa')
+    assert.equal(moved.find((n) => n.id === 'speaqi-societa')!.color, null)
+  })
+
+  test('rifiuta radice, cicli, genitore uguale o inesistente', () => {
+    const nodes = seedMindmap()
+    assert.equal(moveNode(nodes, MIND_ROOT_ID, 'speaqi'), null)
+    assert.equal(moveNode(nodes, 'speaqi', 'speaqi-guide'), null)
+    assert.equal(moveNode(nodes, 'speaqi', 'speaqi'), null)
+    assert.equal(moveNode(nodes, 'speaqi-guide', 'speaqi'), null)
+    assert.equal(moveNode(nodes, 'speaqi-guide', 'non-esiste'), null)
+  })
+
+  test('portata sotto la radice diventa un progetto con un colore', () => {
+    const moved = moveNode(seedMindmap(), 'fiere-madrid', MIND_ROOT_ID)!
+    assert.match(moved.find((n) => n.id === 'fiere-madrid')!.color || '', /^#[0-9a-f]{6}$/i)
+  })
+
+  test('la pila tiene solo le ultime istantanee', () => {
+    let stack: number[] = []
+    for (let i = 0; i < 60; i++) stack = pushHistory(stack, i, 50)
+    assert.equal(stack.length, 50)
+    assert.equal(stack[0], 10)
   })
 })

@@ -21,8 +21,10 @@
   background: var(--surface, #fff); border: 1px solid var(--border, #e3e7f0); box-shadow: 0 2px 8px rgba(22, 25, 46, .1); cursor: default; }
 .zoomBar button { border: 0; background: transparent; min-width: 30px; height: 30px; border-radius: 7px; cursor: pointer; font: inherit; font-size: 13px; font-weight: 700; color: inherit; }
 .zoomBar button:hover { background: var(--surface2, #f1f4fa); }
+.zoomBar button:disabled { opacity: .35; cursor: default; }
+.zoomBar .sep { min-width: 0; padding: 0; width: 1px; height: 20px; background: var(--border, #e3e7f0); margin: 0 2px; }
 .zoomBar span { font-size: 12px; min-width: 42px; text-align: center; color: var(--text-muted, #697386); }
-.hint { position: absolute; z-index: 3; left: 12px; bottom: 14px; font-size: 11.5px; color: var(--text-muted, #697386); pointer-events: none;
+.hint { position: absolute; z-index: 3; left: 12px; top: 12px; max-width: calc(100% - 24px); font-size: 11.5px; color: var(--text-muted, #697386); pointer-events: none;
   background: rgba(255, 255, 255, .85); padding: 4px 8px; border-radius: 7px; }
 .lines { position: absolute; inset: 0; pointer-events: none; }
 
@@ -115,3 +117,10 @@
   .canvasWrap { height: 70dvh; }
 }
 @media (max-width: 700px) { .page { padding: 20px 14px 50px; } }
+
+.inlineInput { flex: 1; min-width: 0; font: inherit; color: var(--text, #172033); background: #fff; border: 0; outline: 2px solid #4f6ef7; border-radius: 5px; padding: 2px 4px; }
+.dragging { opacity: .4; }
+.dropTarget { box-shadow: 0 0 0 3px #10b981, 0 6px 16px rgba(16, 185, 129, .3); }
+.ghost { position: fixed; z-index: 50; pointer-events: none; display: flex; flex-direction: column; gap: 2px; max-width: 260px; padding: 7px 10px; border-radius: 10px;
+  background: #16192e; color: #fff; font-size: 13px; font-weight: 600; box-shadow: 0 8px 24px rgba(22, 25, 46, .3); }
+.ghost small { font-weight: 400; opacity: .8; font-size: 11.5px; }
