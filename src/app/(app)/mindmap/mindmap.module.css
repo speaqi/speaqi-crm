@@ -12,10 +12,18 @@
 .empty { padding: 40px; text-align: center; color: #697386; }
 
 .layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 18px; align-items: start; }
-.canvasWrap { overflow: auto; border: 1px solid var(--border, #e3e7f0); border-radius: 16px; background:
+.canvasWrap { position: relative; overflow: hidden; overflow: clip; border: 1px solid var(--border, #e3e7f0); border-radius: 16px; background:
   radial-gradient(circle, #dfe4ef 1px, transparent 1px) 0 0 / 22px 22px, var(--surface, #fff);
-  height: max(560px, calc(100dvh - 210px)); }
-.canvas { position: relative; margin: 0 auto; }
+  height: max(560px, calc(100dvh - 210px)); cursor: grab; touch-action: none; user-select: none; }
+.panning { cursor: grabbing; }
+.viewport { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
+.zoomBar { position: absolute; z-index: 3; right: 12px; bottom: 12px; display: flex; align-items: center; gap: 4px; padding: 4px; border-radius: 10px;
+  background: var(--surface, #fff); border: 1px solid var(--border, #e3e7f0); box-shadow: 0 2px 8px rgba(22, 25, 46, .1); cursor: default; }
+.zoomBar button { border: 0; background: transparent; min-width: 30px; height: 30px; border-radius: 7px; cursor: pointer; font: inherit; font-size: 13px; font-weight: 700; color: inherit; }
+.zoomBar button:hover { background: var(--surface2, #f1f4fa); }
+.zoomBar span { font-size: 12px; min-width: 42px; text-align: center; color: var(--text-muted, #697386); }
+.hint { position: absolute; z-index: 3; left: 12px; bottom: 14px; font-size: 11.5px; color: var(--text-muted, #697386); pointer-events: none;
+  background: rgba(255, 255, 255, .85); padding: 4px 8px; border-radius: 7px; }
 .lines { position: absolute; inset: 0; pointer-events: none; }
 
 .node { position: absolute; transform: translateY(-50%); display: flex; align-items: center; gap: 7px; min-height: 40px; padding: 7px 10px;
@@ -41,6 +49,8 @@
 .due { flex-shrink: 0; font-size: 10.5px; font-weight: 700; padding: 2px 6px; border-radius: 6px; background: #eef1fb; color: #3c4a74; white-space: nowrap; }
 .branch .due { background: rgba(255, 255, 255, .25); color: #fff; }
 .overdue, .branch .overdue { background: #fde2e2; color: #b42323; }
+.linked { flex-shrink: 0; font-size: 10.5px; font-weight: 700; padding: 2px 5px; border-radius: 6px; background: #e8f7ef; color: #11744a; }
+.branch .linked { background: rgba(255, 255, 255, .25); color: #fff; }
 .progress { flex-shrink: 0; font-size: 11px; font-weight: 700; opacity: .85; }
 
 .fold { position: absolute; right: -11px; top: 50%; transform: translateY(-50%); min-width: 22px; height: 22px; padding: 0 4px; border-radius: 11px;
@@ -69,6 +79,35 @@
 .deadlines button:hover { background: var(--surface2, #f8f9fc); }
 .deadlines .muted { grid-column: 2; font-size: 11px; }
 .dlTitle { font-size: 13px; font-weight: 600; }
+
+.tabs { display: inline-flex; padding: 3px; gap: 2px; border-radius: 10px; background: var(--surface2, #eef1f7); }
+.tabs button { border: 0; background: transparent; padding: 7px 12px; border-radius: 8px; cursor: pointer; font: inherit; font-size: 13px; font-weight: 600; color: var(--text-muted, #586479); }
+.tabs .tabOn { background: var(--surface, #fff); color: var(--text, #172033); box-shadow: 0 1px 4px rgba(22, 25, 46, .12); }
+
+.taskBox { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; border-top: 1px solid var(--border, #e8ebf1); }
+.taskBox > strong { font-size: 13px; }
+.taskList { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
+.taskList li { display: flex; align-items: center; gap: 7px; font-size: 13px; padding: 6px 8px; border: 1px solid var(--border, #e8ebf1); border-radius: 8px; }
+.taskTitle { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.taskDone .taskTitle { text-decoration: line-through; opacity: .55; }
+.unlink { border: 0; background: none; color: var(--text-muted, #697386); cursor: pointer; font-size: 16px; line-height: 1; }
+.linkRow { display: flex; gap: 6px; }
+.linkRow select { flex: 1; min-width: 0; }
+
+.listView { max-width: 980px; }
+.listFilters { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 16px; }
+.check { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-muted, #586479); }
+.bucket { margin-bottom: 20px; }
+.bucket h2 { font-size: 15px; margin: 0 0 8px; }
+.bucket h2 span { color: var(--text-muted, #697386); font-weight: 500; font-size: 13px; }
+.bucketOverdue { color: #b42323; }
+.rows { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border, #e3e7f0); border-radius: 12px; overflow: hidden; background: var(--surface, #fff); }
+.rows li { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-bottom: 1px solid var(--border, #eef0f5); border-left: 4px solid var(--c); }
+.rows li:last-child { border-bottom: 0; }
+.rowMain { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; text-align: left; background: none; border: 0; padding: 0; cursor: pointer; color: inherit; font: inherit; }
+.rowTitle { font-weight: 600; font-size: 14px; }
+.rowDone .rowTitle { text-decoration: line-through; opacity: .55; }
+.source { font-size: 11px; font-weight: 700; color: var(--text-muted, #697386); text-transform: uppercase; letter-spacing: .04em; }
 
 @media (max-width: 1000px) {
   .layout { grid-template-columns: 1fr; }
