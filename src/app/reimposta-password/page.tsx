@@ -1,10 +1,11 @@
 'use client'
 
 import Link from 'next/link'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import type { Session } from '@supabase/supabase-js'
 import { useRouter } from 'next/navigation'
 import { BrandLockup } from '@/components/layout/BrandLockup'
-import { newPasswordProblem, recoveryLinkError } from '@/lib/password-reset'
+import { isLinkSession, newPasswordProblem, recoveryLinkError, recoveryTokenFromUrl } from '@/lib/password-reset'
 import { createClient } from '@/lib/supabase'
 
 type Stage = 'checking' | 'ready' | 'invalid' | 'done'
@@ -18,35 +19,57 @@ export default function ResetPasswordPage() {
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
 
+  // Account che ha dimostrato il recupero: la password si scrive solo su di lui.
+  const recoveryUserRef = useRef<string | null>(null)
+  const initialUrlRef = useRef<{ hash: string; search: string } | null>(null)
+
   useEffect(() => {
-    const fromUrl = recoveryLinkError(window.location.hash, window.location.search)
-    if (fromUrl) {
-      setLinkError(fromUrl)
+    // Si legge l'URL prima di creare il client: Supabase toglie il token dall'URL.
+    // Una volta sola per pagina: alla seconda lettura (effetti doppi di React in
+    // sviluppo) Supabase ha già tolto il token dall'URL.
+    if (!initialUrlRef.current) {
+      initialUrlRef.current = { hash: window.location.hash, search: window.location.search }
+    }
+    const { hash, search } = initialUrlRef.current
+    const fromUrl = recoveryLinkError(hash, search)
+    const linkToken = recoveryTokenFromUrl(hash)
+    if (fromUrl || !linkToken) {
+      setLinkError(fromUrl || 'Apri questa pagina dal link che hai ricevuto per email.')
       setStage('invalid')
       return
     }
 
     // Il client legge da solo il token del link (detectSessionInUrl) e apre la
-    // sessione di recupero; qui si aspetta che ci sia.
+    // sessione di recupero. Vale solo la sessione di QUESTO link: se il token non
+    // è valido Supabase tiene la sessione già aperta nel browser, che non deve
+    // bastare ad aprire il modulo.
     const supabase = createClient()
     let settled = false
-    const ready = () => {
+    const accept = (session: Session | null) => {
+      if (!session?.user || !isLinkSession(session.access_token, linkToken)) return
       settled = true
-      setStage((current) => (current === 'checking' ? 'ready' : current))
+      recoveryUserRef.current = session.user.id
+      // Anche dopo lo scadere dell'attesa: un recupero arrivato tardi riapre il modulo.
+      setLinkError('')
+      setStage((current) => (current === 'done' ? current : 'ready'))
     }
 
     const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
-      if (event === 'PASSWORD_RECOVERY' || (session?.user && event === 'SIGNED_IN')) ready()
+      if (event === 'SIGNED_OUT') {
+        recoveryUserRef.current = null
+        setStage((current) => (current === 'ready' ? 'invalid' : current))
+        setLinkError('La sessione di recupero è stata chiusa: chiedi un nuovo link.')
+        return
+      }
+      accept(session)
     })
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      if (session?.user) ready()
-    })
+    supabase.auth.getSession().then(({ data: { session } }) => accept(session))
     const timer = window.setTimeout(() => {
       if (!settled) {
         setLinkError('Il link non è valido o è scaduto: chiedine uno nuovo.')
-        setStage('invalid')
+        setStage((current) => (current === 'checking' ? 'invalid' : current))
       }
-    }, 4000)
+    }, 8000)
 
     return () => {
       listener.subscription.unsubscribe()
@@ -64,6 +87,15 @@ export default function ResetPasswordPage() {
     setError('')
     setSaving(true)
     const supabase = createClient()
+    // Se nel frattempo nel browser è entrato un altro account, non si tocca la sua password.
+    const { data: { session } } = await supabase.auth.getSession()
+    if (!session?.user || session.user.id !== recoveryUserRef.current) {
+      setSaving(false)
+      recoveryUserRef.current = null
+      setLinkError('La sessione è cambiata da quando hai aperto il link: chiedine uno nuovo.')
+      setStage('invalid')
+      return
+    }
     const { error: updateError } = await supabase.auth.updateUser({ password })
     setSaving(false)
     if (updateError) {

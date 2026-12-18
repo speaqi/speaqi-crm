@@ -9,7 +9,7 @@ import { createClient } from '@/lib/supabase'
 export default function ForgotPasswordPage() {
   const [email, setEmail] = useState('')
   const [error, setError] = useState('')
-  const [sent, setSent] = useState(false)
+  const [sentTo, setSentTo] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
 
   async function handleSubmit(e: React.FormEvent) {
@@ -35,7 +35,7 @@ export default function ForgotPasswordPage() {
       setError('Troppe richieste: riprova tra qualche minuto.')
       return
     }
-    setSent(true)
+    setSentTo(normalized)
   }
 
   return (
@@ -45,10 +45,10 @@ export default function ForgotPasswordPage() {
           <BrandLockup subtitle="Recupera la password" tone="light" size="hero" centered />
         </div>
 
-        {sent ? (
+        {sentTo ? (
           <div className="login-form">
             <p className="login-note">
-              Se <strong>{normalizeResetEmail(email)}</strong> ha un accesso al CRM, tra poco riceverai un&apos;email
+              Se <strong>{sentTo}</strong> ha un accesso al CRM, tra poco riceverai un&apos;email
               con il link per scegliere una nuova password. Controlla anche lo spam.
             </p>
             <Link href="/login" className="login-link">Torna all&apos;accesso</Link>
@@ -63,6 +63,7 @@ export default function ForgotPasswordPage() {
               placeholder="Email"
               value={email}
               onChange={e => setEmail(e.target.value)}
+              disabled={loading}
               required
             />
             {error && <div className="login-error">{error}</div>}

@@ -45,3 +45,20 @@ export function normalizeResetEmail(value: string): string | null {
   const email = value.trim().toLowerCase()
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : null
 }
+
+/**
+ * Token del link di recupero, letto dall'URL prima che Supabase lo tolga.
+ * Solo un link `type=recovery` vale: una sessione già aperta nel browser non
+ * deve bastare ad aprire il modulo, perché Supabase la tiene anche quando il
+ * token del link non è valido, e la password cambierebbe sull'account sbagliato.
+ */
+export function recoveryTokenFromUrl(hash: string): string | null {
+  const params = new URLSearchParams(hash.replace(/^#/, ''))
+  if (params.get('type') !== 'recovery') return null
+  return params.get('access_token') || null
+}
+
+/** La sessione è quella aperta da questo link di recupero. */
+export function isLinkSession(sessionToken: string | null | undefined, linkToken: string | null): boolean {
+  return Boolean(linkToken && sessionToken && sessionToken === linkToken)
+}

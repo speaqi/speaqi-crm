@@ -2,9 +2,11 @@ import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 
 import {
+  isLinkSession,
   newPasswordProblem,
   normalizeResetEmail,
   recoveryLinkError,
+  recoveryTokenFromUrl,
   resetRedirectUrl,
 } from '../src/lib/password-reset'
 
@@ -33,5 +35,17 @@ describe('recupero password', () => {
   test("normalizza l'email", () => {
     assert.equal(normalizeResetEmail('  Io@Example.IT '), 'io@example.it')
     assert.equal(normalizeResetEmail('non-email'), null)
+  })
+
+  test('vale solo la sessione aperta dal link di recupero', () => {
+    const token = recoveryTokenFromUrl('#access_token=tok-1&refresh_token=r&type=recovery')
+    assert.equal(token, 'tok-1')
+    assert.equal(recoveryTokenFromUrl('#access_token=tok-1&type=signup'), null)
+    assert.equal(recoveryTokenFromUrl(''), null)
+    assert.equal(isLinkSession('tok-1', token), true)
+    // sessione già aperta nel browser, di un altro accesso: non apre il modulo
+    assert.equal(isLinkSession('tok-vecchio', token), false)
+    assert.equal(isLinkSession('tok-1', null), false)
+    assert.equal(isLinkSession(null, token), false)
   })
 })
