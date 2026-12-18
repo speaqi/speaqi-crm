@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { BrandLockup } from '@/components/layout/BrandLockup'
@@ -78,6 +79,7 @@ export default function LoginPage() {
           >
             {loading ? 'Accesso in corso…' : 'Accedi'}
           </button>
+          <Link href="/password-dimenticata" className="login-link">Password dimenticata?</Link>
         </form>
       </div>
     </div>
