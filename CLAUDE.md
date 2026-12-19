@@ -1,5 +1,10 @@
 # CLAUDE.md — Speaqi CRM
 
+## Stato ufficiale e piano per l'automazione (19/12/2026)
+
+- **`docs/STATO-E-PIANO-AUTOMAZIONE.md`** è il documento di riferimento: quali documenti valgono e quali sono storia, cosa gira davvero in produzione (job, agenti, ordini, dati), cosa blocca le email e il piano a fasi con le date. Un agente acceso o spento, un job aggiunto al pianificatore o una migration applicata si scrivono lì, al §3, con la data.
+- Al 19/12/2026 in produzione il pianificatore fa partire solo `backup`, `office-distribution` e `distribution-outreach`; l'Agente Distribuzione è spento e nessuna email ai partner è partita. Non applicate: `20261107100000_marketing_ideas.sql`, `20261214100000_distribution_packages.sql`, `20261214110000_distribution_templates.sql`.
+
 ## Password dimenticata (17/12/2026)
 
 - `/login` → «Password dimenticata?» → `/password-dimenticata` (`resetPasswordForEmail`, risposta uguale che l'email esista o no) → link dell'email a `/reimposta-password` (sessione di recupero letta dall'URL, `updateUser({ password })`, 8–72 caratteri come i collaboratori). Regole in `src/lib/password-reset.ts`, test `tests/password-reset.unit.test.ts`.
