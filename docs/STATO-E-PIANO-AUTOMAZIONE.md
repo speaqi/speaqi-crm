@@ -1,6 +1,6 @@
 # Speaqi — stato ufficiale e piano per l'automazione completa
 
-**Data: 19 dicembre 2026.** Questo è il documento di riferimento su cosa esiste, cosa gira davvero in produzione e in che ordine si accende il resto. Sostituisce come punto di partenza i documenti elencati al §2 come «storici».
+**Data: 19 dicembre 2026, aggiornato il 20 dicembre 2026.** Questo è il documento di riferimento su cosa esiste, cosa gira davvero in produzione e in che ordine si accende il resto. Sostituisce come punto di partenza i documenti elencati al §2 come «storici».
 
 I numeri del §3 sono letti dal database di produzione e da Railway il 19/12/2026. I valori delle variabili su Railway non sono leggibili da fuori (solo i nomi): dove lo stato di un interruttore è dedotto, è scritto.
 
@@ -156,17 +156,25 @@ Per tipo: agenzie 3.288, DMC 2.902, tour operator 2.478, strutture ricettive 3.3
 
 ### 3.7 Database
 
-Tre migration presenti nel codice non sono applicate (verificate cercando gli oggetti che creano):
+**Aggiornato il 20/12/2026**: le tre migration che mancavano sono applicate in produzione (verificati tabelle, vincolo, colonna e RLS dopo l'applicazione).
 
-| Migration | Cosa manca senza |
-|---|---|
-| `20261107100000_marketing_ideas.sql` | Lo stato delle idee di marketing non si salva |
-| `20261214100000_distribution_packages.sql` | La proposta «pacchetti di guide» ripiega sulla rivendita al 20% |
-| `20261214110000_distribution_templates.sql` | I testi delle email ai partner non si possono modificare dalla pagina, niente numeri per versione |
+| Migration | Applicata | Cosa sblocca |
+|---|---|---|
+| `20261107100000_marketing_ideas.sql` | 20/12/2026 | Lo stato delle idee di marketing si salva |
+| `20261214100000_distribution_packages.sql` | 20/12/2026 | La proposta «pacchetti di guide» dell'Agente Distribuzione |
+| `20261214110000_distribution_templates.sql` | 20/12/2026 | Testi delle email ai partner modificabili dalla pagina, numeri per versione |
+
+Lo strumento con cui sono state applicate le registra in `supabase_migrations.schema_migrations` con la data di applicazione (`20261220053005`, `20261220053016`, `20261220053032`), non con il numero del file. Per controllare se una migration c'è, si cerca l'oggetto che crea, non il numero.
+
+Da applicare con il rilascio della newsletter regalo: `20261220120000_gift_campaign.sql` (elenco, risposte, email lette dai siti). Su Speaqi: `AddPrepaidBatchAccessUntil` (parte da sola al deploy dell'API).
 
 Le altre migration di dicembre (demo Wine, mappa mentale, area Two Buttons) sono applicate. Le migration di ottobre e novembre non sono state ricontrollate una per una.
 
 ---
+
+### 3.8 Newsletter regalo di Natale (20/12/2026)
+
+Prima campagna verso tutti gli attori italiani di Tourism Intelligence: link personale alle guide fino al 10/01/2027, invio da Acumbamail, risposte lette dall'agente «Risposte newsletter» con ok su Telegram, chi vuole parlare va nel CRM da chiamare. Codice scritto il 20/12/2026 (CRM e Speaqi), da rilasciare. Al 20/12: 2.272 indirizzi validi (994 Tourism Intelligence, 1.278 espositori delle fiere). Dettagli in `CLAUDE.md`, «Newsletter regalo di Natale».
 
 ## 4. Cosa serve a Speaqi, area per area
 
@@ -246,7 +254,7 @@ Sei cose, in ordine. Le prime quattro sono verificate; le ultime due vanno contr
 
 | # | Blocco | Dove si sistema | Verificato |
 |---|---|---|---|
-| 1 | Due migration della Distribuzione non applicate (`distribution_packages`, `distribution_templates`) | Supabase, prima del resto | Sì |
+| 1 | ~~Due migration della Distribuzione non applicate~~ **Fatto il 20/12/2026** | Supabase | Sì |
 | 2 | Agente Distribuzione spento | Ufficio → Squadra → Distribuzione | Sì |
 | 3 | Job mancanti nell'elenco del pianificatore (`replies`, `followups`, `wine-project`, `notifications-digest`, `office-director`) | Railway, `AUTOMATION_SCHEDULER_JOBS` | Sì |
 | 4 | Gmail non sincronizzata dal 16/11: il collegamento può essere scaduto | Impostazioni → Gmail, ricollegare | Sì (la data) |
@@ -265,9 +273,9 @@ Il 19 dicembre è sabato. Scrivere a tour operator e agenzie fra il 22 dicembre 
 
 ### Fase 0 — Prerequisiti (21-23 dicembre)
 
-1. Applicare le tre migration del §3.7.
+1. ~~Applicare le tre migration del §3.7.~~ Fatto il 20/12/2026.
 2. Ricollegare Gmail e verificare l'alias `info@speaqi.com`.
-3. Railway: `AUTOMATION_SCHEDULER_JOBS` = `backup,office-maintenance,db-maintenance,replies,followups,notifications-digest,reconcile-sends,invoices-sdi,office-director,office-distribution,distribution-outreach`. `DISTRIBUTION_SEND_ENABLED` resta com'è.
+3. Railway: `AUTOMATION_SCHEDULER_JOBS` = `backup,office-maintenance,db-maintenance,replies,followups,notifications-digest,reconcile-sends,invoices-sdi,office-director,office-distribution,distribution-outreach`. `DISTRIBUTION_SEND_ENABLED` resta com'è. `DISTRIBUTION_DAILY_SEND_CAP` = `20` (se manca vale già 20, ma va scritto: un valore più alto lascerebbe il pilota oltre il suo tetto).
 4. Decidere le 47 uscite in attesa (anche rifiutandole in blocco): partire con la coda vuota.
 5. Chiudere le 264 bozze vecchie.
 6. Controllare SPF, DKIM e DMARC di speaqi.com.
@@ -290,7 +298,7 @@ Nessuna email parte. Si accende l'Agente Distribuzione con `DISTRIBUTION_SEND_EN
 
 ### Fase 3 — Invio da solo (da lunedì 18 gennaio)
 
-Impostazioni dell'agente: `autopilot: true`, `daily_new: 10`. Dal 1° febbraio `daily_new: 20` e tetto 40 se i numeri tengono. A 20 al giorno sono circa 420 aziende nuove al mese.
+Impostazioni dell'agente: `autopilot: true`, `daily_new: 10`. Dal 1° febbraio `daily_new: 20` e, se i numeri tengono, `DISTRIBUTION_DAILY_SEND_CAP` = `40` su Railway: senza cambiare la variabile il tetto resta 20. A 20 al giorno sono circa 420 aziende nuove al mese.
 
 In parallelo si accende **Wine** (job `wine-project`, poi «Sequenza attiva», poi «Invio email reali»), con lo stesso schema: una settimana di controllo, poi da solo. Vinitaly è ad aprile: le cantine vanno contattate entro febbraio.
 

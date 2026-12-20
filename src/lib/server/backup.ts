@@ -76,6 +76,8 @@ export const BACKUP_TABLES = [
   'distribution_templates',
   'distribution_outreach_messages',
   'partner_profiles',
+  'gift_campaign_recipients',
+  'gift_campaign_messages',
   // Tourism Intelligence: l'elenco delle aziende turistiche e cio che si e' trovato.
   'tourism_taxonomy',
   'tourism_entities',

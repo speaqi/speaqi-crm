@@ -16,6 +16,7 @@ const PAGE_TITLES: Record<string, string> = {
   '/marketing': '✉️ Marketing',
   '/marketing/idee': '💡 Idee per le guide',
   '/marketing/partner': '🤝 Email ai partner',
+  '/marketing/regalo': '🎁 Newsletter regalo',
   '/personali': '🗂️ Personali',
   '/kanban': '🔀 Pipeline',
   '/preventivi': '💶 Preventivi',

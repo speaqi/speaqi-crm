@@ -1469,7 +1469,40 @@ export async function sendGmailAs(
 }
 
 export type GmailFoundMessage = { id: string; threadId: string | null; from: string | null; subject: string | null
-  text: string; sentAt: string; sent: boolean }
+  text: string; sentAt: string; sent: boolean; rfcMessageId?: string | null }
+
+function foundMessage(message: GmailApiMessage): GmailFoundMessage {
+  const headers = message.payload?.headers || []
+  const bodies = collectBodies(message.payload)
+  const plain = bodies.plain.join('\n\n').trim()
+  return {
+    id: message.id, threadId: message.threadId || null,
+    from: uniqueEmails([getHeader(headers, 'from')])[0] || null,
+    subject: getHeader(headers, 'subject') || null,
+    text: plain || stripHtml(bodies.html.join('\n\n')) || message.snippet || '',
+    sentAt: getMessageTimestamp(message, headers),
+    sent: (message.labelIds || []).includes('SENT'),
+    rfcMessageId: getHeader(headers, 'message-id') || null,
+  }
+}
+
+/**
+ * Come `searchGmail`, ma elenca fino a `list` messaggi e scarica solo quelli che `seen` non
+ * conosce (al massimo `fetch`): un giro che rilegge la casella non riscarica tutto ogni volta.
+ */
+export async function searchGmailUnseen(supabase: any, userId: string, query: string,
+  options: { list?: number; fetch?: number; seen: (ids: string[]) => Promise<Set<string>> }): Promise<{ listed: number; messages: GmailFoundMessage[] }> {
+  const account = await getGmailAccount(supabase, userId)
+  if (!account) throw new Error('Gmail non collegato')
+  const accessToken = await refreshAccessToken(account)
+  const list = await listMessages(accessToken, query, Math.min(500, Math.max(1, options.list || 100)))
+  const ids = (list.messages || []).map((m) => m.id)
+  const known = ids.length ? await options.seen(ids) : new Set<string>()
+  const fresh = ids.filter((id) => !known.has(id)).slice(0, Math.max(1, options.fetch || 30))
+  const messages: GmailFoundMessage[] = []
+  for (const id of fresh) messages.push(foundMessage(await getMessage(accessToken, id)))
+  return { listed: ids.length, messages }
+}
 
 /** Cerca nella casella collegata (sintassi di ricerca di Gmail), al massimo `max` messaggi. */
 export async function searchGmail(supabase: any, userId: string, query: string, max = 10): Promise<GmailFoundMessage[]> {
@@ -1478,19 +1511,6 @@ export async function searchGmail(supabase: any, userId: string, query: string, 
   const accessToken = await refreshAccessToken(account)
   const list = await listMessages(accessToken, query, Math.min(25, Math.max(1, max)))
   const found: GmailFoundMessage[] = []
-  for (const item of list.messages || []) {
-    const message = await getMessage(accessToken, item.id)
-    const headers = message.payload?.headers || []
-    const bodies = collectBodies(message.payload)
-    const plain = bodies.plain.join('\n\n').trim()
-    found.push({
-      id: message.id, threadId: message.threadId || null,
-      from: uniqueEmails([getHeader(headers, 'from')])[0] || null,
-      subject: getHeader(headers, 'subject') || null,
-      text: plain || stripHtml(bodies.html.join('\n\n')) || message.snippet || '',
-      sentAt: getMessageTimestamp(message, headers),
-      sent: (message.labelIds || []).includes('SENT'),
-    })
-  }
+  for (const item of list.messages || []) found.push(foundMessage(await getMessage(accessToken, item.id)))
   return found
 }

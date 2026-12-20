@@ -62,6 +62,8 @@ const DEFAULT_TABLES = [
   'distribution_templates',
   'distribution_outreach_messages',
   'partner_profiles',
+  'gift_campaign_recipients',
+  'gift_campaign_messages',
   'tourism_taxonomy',
   'tourism_entities',
   'tourism_evidence',
