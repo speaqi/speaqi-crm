@@ -74,6 +74,11 @@ export function proposalLines(body: Record<string, any> | null | undefined): str
     // L'email intera: si approva quello che si legge.
     return [`A: ${String(body.to || '')}`, `Oggetto: ${String(body.subject || '')}`, '', String(body.text || '').slice(0, 1800)]
   }
+  if (body.action === 'gift_reply') {
+    // Cosa hanno scritto, poi la replica intera: si approva quello che si legge.
+    return [`Da: ${String(body.to || '')}`, `Hanno scritto: «${String(body.inbound || '').slice(0, 500)}»`, body.phone ? `📞 ${String(body.phone)}` : '',
+      '', `Risposta (oggetto: ${String(body.subject || '')}):`, String(body.text || '').slice(0, 1600)]
+  }
   if (body.action === 'create_contact') {
     const c = body.contact || {}
     return [

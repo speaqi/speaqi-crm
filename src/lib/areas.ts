@@ -43,6 +43,8 @@ export const SUPER_ADMIN_PATHS = [
   '/marketing/idee',
   // Testi delle email dell'Agente Distribuzione: solo del titolare.
   '/marketing/partner',
+  // Newsletter regalo (Natale 2026): elenco, codici e risposte, solo del titolare.
+  '/marketing/regalo',
   // Mappa mentale personale del titolare.
   '/mindmap',
   '/incassi',

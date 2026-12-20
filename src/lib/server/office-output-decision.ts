@@ -1,6 +1,7 @@
 import { approveDirectorContact, startAfterApproval } from './office-director-orders'
 import { approveEnrichedCompany } from './office-company-enrichment'
 import { decideDistributionOutput } from './distribution-outreach'
+import { decideGiftReplyOutput } from './gift-campaign'
 import { loadDeck, setApproval } from './tourism-decks'
 import { getOrCreateDeckPdf } from './tourism-deck-pdf'
 import { sendDeckToTelegram } from './office-deck-telegram'
@@ -27,6 +28,10 @@ export async function decideOfficeOutput(admin: Admin, userId: string, id: strin
   const distribution = await decideDistributionOutput(admin, userId, id, status)
   if (distribution && 'error' in distribution) return { ok: false, error: String(distribution.error), status: Number(distribution.status) || 409 }
   if (distribution) return { ok: true, output: distribution.output, notice: distribution.notice }
+  // Replica alla newsletter regalo: approvare la manda entro un quarto d'ora, rifiutare la ferma.
+  const gift = await decideGiftReplyOutput(admin, userId, id, status)
+  if (gift && 'error' in gift) return { ok: false, error: String(gift.error), status: Number(gift.status) || 409 }
+  if (gift) return { ok: true, output: gift.output, notice: gift.notice }
   if (status === 'approved') {
     // Nuovo contatto dal Direttore: lo inserisce il codice del CRM, con le sue regole.
     const contact = await approveDirectorContact(admin, userId, id)

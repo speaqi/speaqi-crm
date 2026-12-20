@@ -166,16 +166,15 @@ Per tipo: agenzie 3.288, DMC 2.902, tour operator 2.478, strutture ricettive 3.3
 
 Lo strumento con cui sono state applicate le registra in `supabase_migrations.schema_migrations` con la data di applicazione (`20261220053005`, `20261220053016`, `20261220053032`), non con il numero del file. Per controllare se una migration c'è, si cerca l'oggetto che crea, non il numero.
 
-Le altre migration di dicembre (demo Wine, mappa mentale, area Two Buttons) sono applicate. Le migration di ottobre e novembre non sono state ricontrollate una per una.
-
----|---|
-| `20261107100000_marketing_ideas.sql` | Lo stato delle idee di marketing non si salva |
-| `20261214100000_distribution_packages.sql` | La proposta «pacchetti di guide» ripiega sulla rivendita al 20% |
-| `20261214110000_distribution_templates.sql` | I testi delle email ai partner non si possono modificare dalla pagina, niente numeri per versione |
+Da applicare con il rilascio della newsletter regalo: `20261220120000_gift_campaign.sql` (elenco, risposte, email lette dai siti). Su Speaqi: `AddPrepaidBatchAccessUntil` (parte da sola al deploy dell'API).
 
 Le altre migration di dicembre (demo Wine, mappa mentale, area Two Buttons) sono applicate. Le migration di ottobre e novembre non sono state ricontrollate una per una.
 
 ---
+
+### 3.8 Newsletter regalo di Natale (20/12/2026)
+
+Prima campagna verso tutti gli attori italiani di Tourism Intelligence: link personale alle guide fino al 10/01/2027, invio da Acumbamail, risposte lette dall'agente «Risposte newsletter» con ok su Telegram, chi vuole parlare va nel CRM da chiamare. Codice scritto il 20/12/2026 (CRM e Speaqi), da rilasciare. Al 20/12: 2.272 indirizzi validi (994 Tourism Intelligence, 1.278 espositori delle fiere). Dettagli in `CLAUDE.md`, «Newsletter regalo di Natale».
 
 ## 4. Cosa serve a Speaqi, area per area
 

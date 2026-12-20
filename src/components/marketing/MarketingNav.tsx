@@ -10,7 +10,8 @@ export function MarketingNav() {
   const { isAdmin } = useCRMContext()
   const onIdeas = pathname.startsWith('/marketing/idee')
   const onPartner = pathname.startsWith('/marketing/partner')
-  const onQueue = !onIdeas && !onPartner
+  const onGift = pathname.startsWith('/marketing/regalo')
+  const onQueue = !onIdeas && !onPartner && !onGift
 
   return (
     <nav className="marketing-switch" aria-label="Area Marketing">
@@ -20,6 +21,11 @@ export function MarketingNav() {
       {isAdmin && (
         <Link href="/marketing/partner" className={onPartner ? 'active' : ''} aria-current={onPartner ? 'page' : undefined}>
           🤝 Email ai partner
+        </Link>
+      )}
+      {isAdmin && (
+        <Link href="/marketing/regalo" className={onGift ? 'active' : ''} aria-current={onGift ? 'page' : undefined}>
+          🎁 Newsletter regalo
         </Link>
       )}
       {/* Le idee sono un piano interno: solo il titolare (il resto lo blocca il layout e l'API). */}
