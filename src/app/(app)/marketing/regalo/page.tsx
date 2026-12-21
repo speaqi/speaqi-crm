@@ -5,7 +5,7 @@ import { useCRMContext } from '@/components/layout/CRMContext'
 import { MarketingNav } from '@/components/marketing/MarketingNav'
 import { apiFetch } from '@/lib/api'
 import { createClient } from '@/lib/supabase'
-import { GIFT_ACCESS_UNTIL_TEXT, GIFT_KIND_LABEL, type GiftKind } from '@/lib/office/gift-campaign'
+import { GIFT_ACCESS_UNTIL_TEXT, GIFT_KIND_LABEL, GIFT_SEGMENTS, type GiftKind, type GiftSegment } from '@/lib/office/gift-campaign'
 
 type Stats = {
   campaign: string
@@ -62,16 +62,16 @@ export default function GiftCampaignPage() {
     }
   }
 
-  async function download() {
+  async function download(segment?: GiftSegment) {
     setBusy('export')
     try {
       const { data } = await createClient().auth.getSession()
-      const response = await fetch('/api/gift-campaign/export', { headers: data.session ? { Authorization: `Bearer ${data.session.access_token}` } : {}, cache: 'no-store' })
+      const response = await fetch(`/api/gift-campaign/export${segment ? `?categoria=${segment}` : ''}`, { headers: data.session ? { Authorization: `Bearer ${data.session.access_token}` } : {}, cache: 'no-store' })
       if (!response.ok) throw new Error('Esportazione non riuscita')
       const url = URL.createObjectURL(await response.blob())
       const a = document.createElement('a')
       a.href = url
-      a.download = 'newsletter-regalo-acumbamail.csv'
+      a.download = segment ? `newsletter-regalo-${segment}.csv` : 'newsletter-regalo-acumbamail.csv'
       a.click()
       URL.revokeObjectURL(url)
     } catch (e) {
@@ -152,9 +152,12 @@ export default function GiftCampaignPage() {
 
       <div className="dash-card">
         <h2>3 · Invia con Acumbamail</h2>
-        <p>Scarica il file (email, nome, link, codice) e importalo in una lista Acumbamail; nel testo usa il campo «link» per il pulsante. Imposta come indirizzo di risposta la casella Gmail collegata al CRM, altrimenti l’agente non vede le risposte. Dopo l’invio premi «Segna come inviata».</p>
+        <p>Scarica il file (email, nome, link, codice, categoria) e importalo in Acumbamail; nel testo usa il campo «link» per il pulsante. Ogni gruppo ha la sua email: scarica un file per gruppo e fai un invio per gruppo. Imposta come indirizzo di risposta la casella Gmail collegata al CRM, altrimenti l’agente non vede le risposte. Dopo l’invio premi «Segna come inviata».</p>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <button className="btn" disabled={!!busy || !withCode} onClick={() => void download()}>{busy === 'export' ? 'Preparo…' : `Scarica il CSV (${withCode})`}</button>
+          <button className="btn" disabled={!!busy || !withCode} onClick={() => void download()}>{busy === 'export' ? 'Preparo…' : `Scarica tutto (${withCode})`}</button>
+          {GIFT_SEGMENTS.map((s) => (
+            <button key={s.key} className="btn" disabled={!!busy || !withCode} onClick={() => void download(s.key)}>{s.label}</button>
+          ))}
           <button className="btn btn-primary" disabled={!!busy || !withCode}
             onClick={() => act('mark_sent', {}, `Segno come inviata la newsletter a ${withCode} destinatari con il codice. Fallo solo dopo l’invio da Acumbamail. Procedo?`)}>
             {busy === 'mark_sent' ? 'Segno…' : 'Segna come inviata'}

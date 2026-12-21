@@ -13,6 +13,7 @@
 - **Chi vuole parlare** (`wants_call`, `interested`): contatto nel CRM (riusato per email, altrimenti nuovo, `legacy_id = gift:<id>`, stato Interested) con una chiamata ad alta priorità, e Telegram «📞 Da chiamare». **No e disiscrizioni**: `commercial_suppressions` (e `email_unsubscribed_at` sul contatto), nessuna replica.
 - **Email dai siti**: job `email-enrichment` ogni 10 minuti (`POST /api/automation/email-enrichment`, `enrichSiteEmails`): 24 siti a giro di enti IT ed espositori italiani senza email, un tentativo per ente (`email_enrichment_attempts`); l'email si scrive solo dove manca (sull'ente lo porta «da rivedere», regola `tourism_entity_guard`) e il destinatario entra nell'elenco della newsletter senza codice (vanno caricati altri codici).
 - Migration **`20261220120000_gift_campaign.sql`** (solo aggiunte; tabelle nel backup). Con `AUTOMATION_SCHEDULER_JOBS` a elenco vanno aggiunti `gift-replies` ed `email-enrichment`. Le risposte arrivano solo se il «Rispondi a» delle email Acumbamail è la casella Gmail collegata al CRM.
+- **Gruppi** (21/12/2026, `GIFT_SEGMENTS`, `giftSegment`): operatori (tour operator, DMC, agenzie, OTA, property manager), enti, trasporti, strutture ricettive, altri; dal tipo dell'ente o dalla categoria dell'espositore. Il CSV ha la colonna `categoria` e si scarica per gruppo (`GET /api/gift-campaign/export?categoria=`). Un'email per gruppo: testi e passi in `docs/NEWSLETTER-NATALE-2026.md`.
 - Test: `tests/gift-campaign.unit.test.ts`.
 
 ## Password dimenticata (17/12/2026)

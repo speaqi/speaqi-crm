@@ -62,13 +62,32 @@ export function usableEmail(value: string | null | undefined): string | null {
  * Il CSV per Acumbamail: email, nome, link personale, codice. Punto e virgola e BOM (si apre in
  * Excel); una cella che comincia come una formula viene disinnescata.
  */
-export function acumbamailCsv(rows: Array<{ email: string; name: string | null; gift_link: string | null; gift_code: string | null }>): string {
+/** I gruppi della newsletter: ognuno riceve la sua email. Il tipo viene dalla scheda dell'ente o dell'espositore. */
+export const GIFT_SEGMENTS = [
+  { key: 'operatori', label: 'Tour operator, DMC e agenzie', types: ['dmc', 'tour_operator', 'travel_agency', 'ota', 'property_manager'] },
+  { key: 'enti', label: 'Enti, consorzi e associazioni', types: ['dmo', 'nto', 'rto', 'cvb', 'municipality', 'consortium', 'association', 'chamber', 'foundation', 'park'] },
+  { key: 'trasporti', label: 'Trasporti', types: ['transport', 'ferry_operator', 'cruise_line', 'airline'] },
+  { key: 'ricettive', label: 'Strutture ricettive', types: ['accommodation'] },
+  { key: 'altri', label: 'Altri (attrazioni, fornitori, tecnologia, non classificati)', types: [] },
+] as const
+export type GiftSegment = (typeof GIFT_SEGMENTS)[number]['key']
+
+export function giftSegment(type: string | null | undefined): GiftSegment {
+  const t = String(type || '').trim().toLowerCase()
+  return (GIFT_SEGMENTS.find((s) => (s.types as readonly string[]).includes(t))?.key || 'altri') as GiftSegment
+}
+
+export function isGiftSegment(value: unknown): value is GiftSegment {
+  return GIFT_SEGMENTS.some((s) => s.key === value)
+}
+
+export function acumbamailCsv(rows: Array<{ email: string; name: string | null; gift_link: string | null; gift_code: string | null; segment?: GiftSegment | null }>): string {
   const cell = (value: string | null) => {
     let text = String(value ?? '').replace(/[\r\n]+/g, ' ').trim()
     if (/^[=+\-@\t]/.test(text)) text = `'${text}`
     return /[;"]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
   }
-  const lines = ['email;nome;link;codice', ...rows.map((r) => [r.email, r.name, r.gift_link, r.gift_code].map(cell).join(';'))]
+  const lines = ['email;nome;link;codice;categoria', ...rows.map((r) => [r.email, r.name, r.gift_link, r.gift_code, r.segment || 'altri'].map(cell).join(';'))]
   return `\uFEFF${lines.join('\r\n')}\r\n`
 }
 

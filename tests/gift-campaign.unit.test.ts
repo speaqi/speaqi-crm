@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  acceptGiftReply, acumbamailCsv, codesFromCsv, giftReplyPrompt, isLead, needsReply, nextRecipientStatus, replySubject, rulesKind,
+  acceptGiftReply, acumbamailCsv, giftSegment, isGiftSegment, codesFromCsv, giftReplyPrompt, isLead, needsReply, nextRecipientStatus, replySubject, rulesKind,
   usableEmail, withSignature, GIFT_SIGNATURE,
 } from '../src/lib/office/gift-campaign'
 import { giftSettings, matchRecipient, siteDomain } from '../src/lib/server/gift-campaign'
@@ -24,8 +24,23 @@ test('un indirizzo PEC, noreply o storto non riceve la newsletter', () => {
 
 test('il CSV per Acumbamail ha punto e virgola, BOM e formule disinnescate', () => {
   const out = acumbamailCsv([{ email: 'info@a.it', name: '=HYPERLINK("x")', gift_link: 'https://guides.speaqi.com/maps/napolimap#code=ABCD-EFGH-JK', gift_code: 'ABCD-EFGH-JK' }])
-  assert.ok(out.startsWith('\uFEFFemail;nome;link;codice\r\n'))
-  assert.match(out, /info@a\.it;"'=HYPERLINK\(""x""\)";https:/)
+  assert.ok(out.startsWith('\uFEFFemail;nome;link;codice;categoria\r\n'))
+  assert.match(out, /info@a\.it;"'=HYPERLINK\(""x""\)";https:.*;altri\r\n/)
+})
+
+test('i gruppi della newsletter vengono dal tipo dell\'ente o dell\'espositore', () => {
+  assert.equal(giftSegment('tour_operator'), 'operatori')
+  assert.equal(giftSegment('DMC'), 'operatori')
+  assert.equal(giftSegment('property_manager'), 'operatori')
+  assert.equal(giftSegment('dmo'), 'enti')
+  assert.equal(giftSegment('municipality'), 'enti')
+  assert.equal(giftSegment('ferry_operator'), 'trasporti')
+  assert.equal(giftSegment('accommodation'), 'ricettive')
+  assert.equal(giftSegment('technology'), 'altri')
+  assert.equal(giftSegment('Italy District'), 'altri')
+  assert.equal(giftSegment(null), 'altri')
+  assert.ok(isGiftSegment('enti'))
+  assert.ok(!isGiftSegment('hotel'))
 })
 
 test('lettura a regole: ritorni, risposte automatiche, no, chi vuole parlare, domande', () => {

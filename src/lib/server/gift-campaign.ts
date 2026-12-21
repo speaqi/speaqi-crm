@@ -10,6 +10,7 @@ import { distributionFrom } from './distribution-outreach'
 import {
   GIFT_CAMPAIGN, GIFT_KIND_LABEL, GIFT_REPLY_SCHEMA, acceptGiftReply, codesFromCsv, emailDomainOf, giftReplyPrompt, isFreeMail,
   isLead, needsReply, nextRecipientStatus, replySubject, rulesKind, usableEmail, withSignature, type GiftKind, type GiftStatus,
+  giftSegment, type GiftSegment,
 } from '../office/gift-campaign'
 import { phoneFromText } from '../office/distribution-outreach'
 
@@ -128,13 +129,20 @@ export async function assignGiftCodes(admin: Admin, userId: string, csv: string,
 }
 
 /** Chi è pronto per Acumbamail: ha il codice e non ha ancora ricevuto l'email. */
-export async function giftExportRows(admin: Admin, userId: string, campaign = GIFT_CAMPAIGN, options: { includeSent?: boolean } = {}) {
-  const rows: Array<{ email: string; name: string | null; gift_link: string | null; gift_code: string | null }> = []
+export async function giftExportRows(admin: Admin, userId: string, campaign = GIFT_CAMPAIGN, options: { includeSent?: boolean; segment?: GiftSegment } = {}) {
+  type Row = { email: string; name: string | null; gift_link: string | null; gift_code: string | null; segment: GiftSegment }
+  type Raw = Omit<Row, 'segment'> & { entity: { type_code: string | null } | null; exhibitor: { category: string | null } | null }
+  const rows: Row[] = []
   for (let from = 0; from < 20_000; from += 1000) {
-    let query = admin.from('gift_campaign_recipients').select('email,name,gift_link,gift_code').eq('user_id', userId).eq('campaign', campaign).not('gift_code', 'is', null)
+    let query = admin.from('gift_campaign_recipients')
+      .select('email,name,gift_link,gift_code,entity:tourism_entities(type_code),exhibitor:trade_fair_exhibitors(category)')
+      .eq('user_id', userId).eq('campaign', campaign).not('gift_code', 'is', null)
     query = options.includeSent ? query.in('status', ['ready', 'sent']) : query.eq('status', 'ready')
-    const page = checked(await query.order('email').range(from, from + 999)) as typeof rows
-    rows.push(...(page || []))
+    const page = checked(await query.order('email').range(from, from + 999)) as unknown as Raw[]
+    for (const r of page || []) {
+      const segment = giftSegment(r.entity?.type_code || r.exhibitor?.category)
+      if (!options.segment || options.segment === segment) rows.push({ email: r.email, name: r.name, gift_link: r.gift_link, gift_code: r.gift_code, segment })
+    }
     if (!page || page.length < 1000) break
   }
   return rows
